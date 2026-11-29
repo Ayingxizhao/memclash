@@ -22,9 +22,9 @@ translated rules; the baseline is one LLM call that reads the whole folder in En
    | A setting's value | 2 | 0 |
    | **Total** | **22** | **5** |
 
-3. **An LLM reading the whole folder finds more real clashes than Z3.** On the pairs with saved
-   translations, Z3 found 1 of 2 clear clashes with 1 false alarm; the whole-folder LLM found
-   2 of 2 with none.
+3. **An LLM reading the whole folder finds more real clashes than Z3.** On all 42 clashes,
+   Z3 found 14 with 2 false alarms; the 28 it missed cannot be
+   expressed in the schema. The whole-folder LLM found 39 with no false alarms.
 4. **Z3 loses on translation, not on solving.** Its errors: a dropped "may" (R24/R156), a target
    with no file path ("map and player data", R60/R213), a lost scope ("non-code changes", the
    R20/R74 false alarm).

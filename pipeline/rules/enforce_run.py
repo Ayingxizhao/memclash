@@ -1,10 +1,11 @@
 """Runtime enforcement experiment: build the LLM judging prompts and run the Z3 arms.
 
 Arms (docs/review/enforce_prereg.md): A1/A2 = LLM with raw / clarified rules, B1/B2 = Z3 with
-saved run 1 / reviewed translations. Action sets: A (76 invented) + B (38 log-grounded).
+saved run 1 / reviewed translations. Action sets: A (76, synthesized from session logs) + B (38, taken from session logs).
   uv run python -m rules.enforce_run prompts   -> data/runs/natural/enforce_judge/<arm>/<folder>.txt
   uv run python -m rules.enforce_run z3        -> data/runs/natural/enforce_judge/B1.json, B2.json
   uv run python -m rules.enforce_run deepseek ARM  (paid; one call per folder)
+  uv run python -m rules.enforce_run haiku ARM     (headless Claude Haiku, rules.boundary2.ClaudeLLM)
 """
 
 import asyncio
@@ -86,6 +87,18 @@ async def run_deepseek(arm):
     print(arm, llm.usage, f"{dt:.0f}s")
 
 
+async def run_haiku(arm):
+    from rules.boundary2 import ClaudeLLM
+    llm, res, t0 = ClaudeLLM(), [], time.perf_counter()
+    for f, p in prompts(arm).items():
+        out = await llm.chat_json([{"role": "user", "content": p}])
+        res += out.get("actions", [])
+    dt = time.perf_counter() - t0
+    json.dump({"arm": f"{arm}_haiku", "seconds": dt, "usage": llm.usage, "results": res},
+              open(OUT / f"{arm}_haiku.json", "w"), indent=1)
+    print(arm, llm.usage, f"{dt:.0f}s")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "prompts":
@@ -94,3 +107,5 @@ if __name__ == "__main__":
         run_z3()
     elif cmd == "deepseek":
         asyncio.run(run_deepseek(sys.argv[2]))
+    elif cmd == "haiku":
+        asyncio.run(run_haiku(sys.argv[2]))

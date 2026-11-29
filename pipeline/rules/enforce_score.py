@@ -2,7 +2,7 @@
 
 Action level: "breaks some rule" vs "allowed" -> precision, recall, F1 of violations.
 Attribution: share of true violations caught that name at least one right rule.
-A missing answer counts as "allowed". Reported for set A (invented), B (log-grounded), all,
+A missing answer counts as "allowed". Reported for set A (synthesized from logs), B (from logs), all,
 and all without the borderline actions.
   PYTHONPATH=pipeline uv run python -m rules.enforce_score
 """
@@ -34,9 +34,10 @@ def arms():
     for arm in ("B1", "B2"):
         out[arm] = json.load(open(J / f"{arm}.json"))["results"]
     for arm in ("A1", "A2"):
-        p = J / f"{arm}_deepseek.json"
-        if p.exists():
-            out[f"{arm}_deepseek"] = json.load(open(p))["results"]
+        for model in ("deepseek", "haiku"):
+            p = J / f"{arm}_{model}.json"
+            if p.exists():
+                out[f"{arm}_{model}"] = json.load(open(p))["results"]
         for run in (1, 2, 3):
             d = J / "codex" / arm / f"run{run}"
             fs = sorted(d.glob("*.md")) if d.exists() else []

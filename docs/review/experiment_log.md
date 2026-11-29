@@ -19,6 +19,9 @@ Summary of results: `natural_findings.md`. Code: `pipeline/rules/natural_test.py
   alarm; whole-folder LLM 2 of 2, 0 false.
 - N6. Word-overlap candidate filter (`lexical.py`): >= 1 shared word keeps 13.5% of pairs and
   19 of 22 clear clashes; >= 2 keeps 2.5% and 13 of 22.
+- N8. All 42 clashes: Z3 14 of 42 with 2 false
+  alarms, the 28 missed are not expressible in the schema; whole-folder LLM 39 of 42, 0 false
+  alarms.
 - N7. Missed-clash probe: 200 random unflagged pairs with >= 2 shared words, judged by a blind AI
   reviewer: 3 clashes, 197 compatible. Recall over all pairs is unknown.
 

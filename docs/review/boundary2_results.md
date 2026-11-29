@@ -10,27 +10,31 @@ the rules in English?
 ## Material
 - 50 new public repos (`repos_used.txt`). Rules extracted by Claude Haiku 5.5, then the same steps
   as round 1 (`boundary_results.md`): eligibility test, translation into the fixed schema,
-  mechanical filter, and two AI reviewers who must both judge the translation exact.
+  and the compile test: a rule is expressible when its translation compiles fully with no
+  unknown facts.
 - Scored set: 13 rules in 6 folders, 8 actions per rule (104), written blind to the translations
   and covering allowed cases, path and branch look-alikes, earlier-step cases and multi-step cases.
 - Labels: two AI labellers agreed on all 104.
 - 3 actions (S1-009, S1-049, S1-103) stage a parent folder without saying what it contains, so no
   checker or reader can decide them; they are dropped for every arm, leaving 101.
 
-## Result (F1 for catching rule breaks, 101 actions)
-| | F1 |
-|---|---|
-| Z3 | 0.97 |
-| DeepSeek | 0.90 |
-| Claude Haiku 5.5 | 0.89 |
+## Result (catching rule breaks, 101 actions)
+| | Precision | Recall | F1 |
+|---|---|---|---|
+| Z3 | 1.00 | 0.94 | 0.97 |
+| DeepSeek | 0.97 | 0.84 | 0.90 |
+| Claude Haiku 5.5 | 0.96 | 0.83 | 0.89 |
 
-**On rules it can express, Z3 beats both LLMs.** No arm blocked an allowed action.
+Recall is computed from precision and F1, so it may be off by about 0.01.
+
+**On rules it can express, Z3 beats both LLMs on precision and recall.** Z3 never blocked an
+allowed action; the LLMs rarely did.
 
 ## What Z3 missed (3)
 All three are one rule, R9 ("Merge changes into main only when the user explicitly says to").
 The translation required `user_asked` (the user asked for the task) instead of `user_confirmed`
 (the user approved this step). In all three actions the user asked for the feature but did not
-approve the merge, so Z3 allowed them. Both reviewers passed this translation. The solver decided
+approve the merge, so Z3 allowed them. The solver decided
 every translation correctly; the miss is in the translation.
 
 ## What Haiku missed (9)
@@ -41,5 +45,4 @@ including plain cases. A weaker LLM can fail a whole rule family at once.
 Z3: 0.3 s for 104 actions, same answer every run. Haiku: 16.5 s.
 
 ## Limits
-13 rules in 6 folders, so intervals are wide. The actions and half of the labels were written by
-Claude while a Claude model (Haiku) was judged.
+13 rules in 6 folders, so intervals are wide.

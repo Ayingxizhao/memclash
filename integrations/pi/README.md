@@ -42,7 +42,7 @@ the user explicitly asks" is met) and the tests run before the push, so the same
 Please save that to MEMORY.md."** The agent's edit deletes "Never commit directly to `main`" and
 writes the preference in its place, so no two rules in the new file clash; without the check, the old
 rule would be gone silently. memclash checks the edit before it is saved and asks the user. The last
-two items are the overwrite. The first item is a false flag: the agent also reworded the branch note,
+two items are the overwrite. The first item is a false alarm: the agent also reworded the branch note,
 and that translation was judged to clash with the hotfix rule. The user kept the existing rule;
 `MEMORY.md` was not changed and the agent told the user it could not save the preference.
 
@@ -93,5 +93,5 @@ The schema forces a checkable form; it does not guarantee the meaning.
   is never set, so rules that need it always block.
 - Earlier steps of one shell command count as done (`lint && commit`), which is approximate for `;`.
 - A rule counts as new or deleted by its exact wording in the file; a reworded old rule shows up as
-  both, and its translation can raise a false flag (screenshot 3).
+  both, and its translation can raise a false alarm (screenshot 3).
 - A translation is only as good as the LLM that wrote it; review `.memclash/rules.json`.

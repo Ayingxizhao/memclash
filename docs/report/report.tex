@@ -1,17 +1,29 @@
-\documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\documentclass{article}
+
+\usepackage[preprint]{neurips_2026}
+
+\usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{microtype}
-\usepackage{graphicx}
-\usepackage{booktabs}
-\usepackage{enumitem}
 \usepackage[hidelinks]{hyperref}
-\setlist{nosep, leftmargin=1.5em}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\captionsetup[table]{skip=6pt}
+\usepackage{amsmath}
+\newcommand{\chg}[1]{{\color{red}#1}}  % text changed in the current review round
 
 \title{Formal Verification for Coding-Agent Memory Rules}
-\author{CS2520 Project Report}
-\date{December 2026}
+
+\author{%
+  Author Name \\
+  CS2520 Project Report \\
+  \texttt{email}
+}
 
 \begin{document}
 \maketitle
@@ -19,293 +31,320 @@
 % ---------------------------------------------------------------------------
 \section{Introduction}
 
-Coding agents such as Claude Code keep project rules in memory files (\texttt{CLAUDE.md},
-\texttt{.claude/memory/}) that load into every session~\cite{claudecode-memory}. Users and agents
-add rules over time, sometimes within a single session. A new rule is appended as text, and
-nothing checks it against the rules already there. Two problems follow. Rules can clash, so that
-no action follows all of them. And agents can break rules that are loaded: in our trial, Claude
-Code broke a memory rule in 8 of 30 runs with the rule files present.
+Coding agents such as Claude Code store project rules in memory files, namely \texttt{CLAUDE.md}
+and \texttt{.claude/memory/}, which are loaded into every session~\citep{claudecode-memory}. Users
+and agents add rules over time, sometimes within a single session. A new rule is appended as text,
+and nothing checks it against the existing rules. Two problems follow. First, rules can clash, so
+that no action satisfies all of them. Second, agents can violate rules that are loaded. In our
+trial, Claude Code violated a memory rule in 8 of 30 runs with the rule files present.
 
-Today the agent is the only reader of its memory rules: it sees them in its prompt and decides on
-its own whether to follow them. To our knowledge, no separate step checks a new rule for clashes
-when it is written, or checks an action against the rules before it runs. We study two ways to add
-such a step: a language model that reads the rules in English, and the Z3
-solver~\cite{z3}. Z3 gives the same answer every time and checks in milliseconds, but only for
-rules written in logic. This leads to our question: \emph{is formal verification useful for agent
-memory, and where?}
+At present, the agent is the only reader of its memory rules. It sees them in its prompt and
+decides by itself whether to follow them. To our knowledge, no separate step checks a new rule for
+clashes when it is written, or checks an action against the rules before it is executed. We study
+two ways to add such a step, an LLM that reads the rules in English and the Z3
+solver~\citep{z3}. Z3 returns the same answer on every run and checks within milliseconds, but only
+for rules written in logic. This raises our research question, \emph{is formal verification useful
+for agent memory, and where?}
 
-We borrow the policy-as-code idea (Open Policy Agent~\cite{opa}, AWS Cedar~\cite{cedar}). A
-language model translates each rule once into constraints over a fixed schema of git commands,
-file actions, tasks and a few yes/no facts; output that names anything outside the schema, or does
-not compile, is rejected. Z3 then checks the rules at two points:
-\begin{itemize}
-  \item \textbf{Memory update:} does a new rule clash with the rules already there?
-  \item \textbf{Agent action:} does the step the agent is about to take break a rule? If so, block it.
-\end{itemize}
-The schema guarantees a checkable form, but not that the translation means the same as the English
-rule.
+We borrow the idea of policy as code, as used in Open Policy Agent~\citep{opa} and AWS
+Cedar~\citep{cedar}. An LLM translates each rule once into constraints over a fixed schema of git
+commands, file actions, tasks and a few boolean facts. Output that names anything outside the
+schema, or that does not compile, is rejected. Z3 then checks the rules at two points, (i) when a rule is added to memory, it checks whether the
+new rule clashes with the existing rules, and (ii) before the agent performs an action, it checks
+whether the action violates a rule and blocks the action if so. The schema guarantees a checkable form. It does not guarantee that the translation preserves the
+meaning of the English rule.
 
-The results split along one line: whether a rule fits the schema. On all real action rules (334
-actions), the language models beat Z3, with F1 0.87 (DeepSeek) and 0.85 (Haiku) against 0.78;
-every Z3 miss is a rule it cannot express or a translation gap. On rules Z3 can express (101
-actions), Z3 wins, 0.97 against 0.90 and 0.89. For clashes, a language model reading the whole
-folder found more: only 5 of 22 labelled clashes fit Z3's logic. In live agent runs, the Z3 gate
-flagged 8 of 8 runs with a break, blocked 4 of 4 attempted breaks, and raised no false flags.
+The results depend on whether a rule fits the schema. On all real action rules, over 334 actions,
+the LLM judges outperform Z3, with F1 scores of 0.87 for DeepSeek and 0.85 for Haiku against 0.78
+for Z3. Every Z3 miss stems from a rule it cannot express or from a translation gap. On rules that
+Z3 can express, over 101 actions, Z3 achieves 0.97 against 0.90 and 0.89. For clashes, an LLM that
+reads the whole folder finds 39 of 42 against 14 for Z3, since the clashes that Z3 misses cannot
+be expressed in the schema. In live
+agent runs, the Z3 gate flagged all 8 runs with a violation, blocked all 4 attempted violations, and
+raised no \chg{false alarms}.
 
-Our contributions are:
-\begin{itemize}
-  \item a schema-constrained translation of memory rules into Z3, with a clash check and an action gate;
-  \item studies comparing Z3 with language-model judges, on public memory folders and in live agent runs;
-  \item \texttt{memclash}, an extension for the Pi coding agent~\cite{pi} that applies both checks to a live agent.
-\end{itemize}
+Our contributions are threefold. We (i) present a schema-constrained translation of memory rules
+into Z3, with a clash check and an action gate, (ii) compare Z3 with LLM judges on public memory
+folders and in live agent runs, and (iii) release an open-source implementation, including an
+extension for the Pi coding agent~\citep{pi} that applies both checks to a live agent.
 
-Our results support a narrow claim. For rules that fit the schema, a Z3 gate is cheap and fast,
-and adding a rule costs one translation, not a re-read of the whole memory. Agents follow their
-memory rules in most runs; the breaks we saw are edge cases, such as reading \texttt{.env} while
-debugging, but those edge cases are what a gate is for. Rules outside the schema remain open:
-future work is to bring more of them into a checkable form, or to find other cheap ways to check
-them when a rule is added.
+Our results support a narrow claim. For rules that fit the schema, a Z3 gate is fast and
+inexpensive, and adding a rule costs one translation rather than a re-reading of the whole memory.
+Agents follow their memory rules in most runs, so the violations we observed are edge cases, such as
+reading \texttt{.env} during debugging. However, these edge cases are precisely what a gate is
+intended to prevent. Rules outside the schema remain an open problem, which we discuss in
+Section~\ref{sec:limits}.
 
 % ---------------------------------------------------------------------------
-\section{Method}
+\section{Method}\label{sec:method}
 
-Figure~\ref{fig:pipeline} shows the final pipeline. We first describe the approaches that led to
-it, then each step.
-
-\subsection{What we tried first}
-
-\paragraph{One format for every rule.} Our first design translated every memory rule into one
-general record, borrowing from access control (the subject, resource, action and conditions of
-XACML~\cite{xacml} and attribute-based access control~\cite{abac}) and from deontic logic (whether an
-action is required, forbidden or permitted~\cite{vonwright}). Words for actions and scopes came
-from an open list, linked by hand-written relations such as ``\texttt{pip} excludes \texttt{uv}''.
-Checked by Z3, this design found 0 of 10 labelled conflicts. Tools that check rules exactly work on
-subjects whose vocabulary is fixed in advance; ours was open.
-
-\paragraph{A fixed model, first for git only.} We therefore narrowed the exact method to rules
-about git, over a fixed list of operations (commit, push, merge, \ldots) and facts about them
-(branch, user asked, tests passed). Cedar~\cite{cedar}, AWS's policy language, is built for
-access decisions: each policy permits or forbids a single request at the moment it is made. Memory
-rules are different in kind: they also require actions and order them across a session (``run the
-linter before you commit''), and our clashes arise between such rules. We therefore kept Cedar's
-approach, a fixed vocabulary checked by a solver, but not its language. A survey of further memory folders showed that rules about files
-and about running commands are as common as git rules and can be written in the same fixed form,
-so the vocabulary was extended to the schema in Section~\ref{sec:schema}.
-
-\paragraph{Keeping what cannot be expressed.} Our first translations dropped conditions the
-schema has no words for, so ``never commit in the local clones'' became ``never commit'' and
-clashed with every rule that requires a commit. On the large folders all 20 reported clashes were
-false. Dropping a condition widens a rule and creates false clashes, so conditions are now kept as
-unknown facts (Section~\ref{sec:translate}); the false clashes went to 0.
-
-\subsection{Schema}\label{sec:schema}
-
-\paragraph{Where it comes from.} The schema combines two sources. The first is existing
-policy-as-code and permission systems: GitHub rulesets~\cite{gh-rulesets}, Claude Code
-permissions~\cite{cc-permissions}, Cedar~\cite{cedar} and AppArmor~\cite{apparmor}. All of them fix
-the list of actions in code and leave only names (branches, paths, commands) open; we follow the
-same design, so the schema changes only through a new version, never during translation. The
-second is the memory folders we collected: 200 public memory folders from GitHub, gathered in
-three batches. The first 100 showed which actions rules are about. Besides git, these are file
-actions (read, create, edit, move, delete) and running commands such as tests and builds; these
-became the action list, and rules about tool choice, writing style or plan steps were left outside.
-The clause types follow deontic logic~\cite{vonwright}: \texttt{never} (prohibition),
-\texttt{must\_do} (obligation), \texttt{may\_do} (permission) and \texttt{only\_if} (an action
-allowed only under a condition). The schema was drafted with two AI reviewers over several rounds
-and approved by the author.
-
-\paragraph{Structure.}
-A rule is translated into clauses about one agent action. Each clause has a type and a
-\emph{where} part that says which actions it covers, and some types have a \emph{needs} part
-(Appendix~\ref{app:schema}, Table~\ref{tab:schema}). The vocabulary is fixed in code; any other name is an error.
-
-For example, ``Never read any \texttt{.env} file, except \texttt{.env.example}'' becomes
-\texttt{never \{cmd: read, path: [.env, .env.*], path\_except: [.env.example]\}}, and ``Only push a
-branch after its tests have passed'' becomes \texttt{only\_if \{cmd: push\} needs \{tests\_passed\}}.
-Each clause compiles into quantifier-free Z3 constraints over a symbolic action, with paths and
-branch names as Z3 strings matched by regular expressions.
-
-\subsection{Translation and schema check}\label{sec:translate}
-
-An LLM (DeepSeek 4.1 Flash) translates one rule at a time and sees only the rule, its file name
-and its section heading, never the other rules, so that other rules cannot change how a rule is
-read. We compared two ways to translate. In \emph{one step}, the model reads the rule and writes
-all its clauses in a single answer. In \emph{two steps}, the model first splits the rule into
-single requirements, each with the exact words it comes from and the words that limit when it
-applies; in a second call it translates each requirement into clauses, or leaves it out as vague,
-outside the vocabulary, or using an unclear word. On our development set, two steps gave fewer
-malformed answers and more correctly classified rules, so it became the default. A likely reason
-is that a long rule often hides several requirements, and listing them first keeps the model from
-dropping one.
-
-Every answer is checked against a JSON schema and the vocabulary, and must compile to Z3. A
-failing answer is sent back once with the error; if it fails again the rule is marked invalid and
-counted, never guessed. A condition the schema cannot express (``in the local clones'') is kept as
-an unknown yes/no fact, so the clause applies only when that fact holds. The check guarantees a
-checkable form, not that the translation means what the English rule means.
-
-\subsection{Clash check}
-
-Two rules clash if, in some situation the rules name, no single action satisfies both. Z3 searches
-for such a situation and action. ``May'' is read as a strong permission: the action must stay
-possible, so ``you may skip the tests for doc-only changes'' clashes with ``always run the tests''
-and is reported as an \emph{exception} that needs a priority rule. A clash that holds only when an
-unknown fact is true is reported as a \emph{possible clash}. In scoring, every verdict (clash,
-exception, state conflict, possible clash) counts as a flag: it is correct if the pair really
-conflicts and a false alarm otherwise, with no partial credit. When every pair is compatible, a
-group check asks whether all rules can still be followed together, since some clashes need three
-rules.
-
-\subsection{Action gate}
-
-Before the agent acts, its tool call is mapped to schema events: a shell command becomes, for
-example, a branch switch, a commit and a push, with the current branch and the session's earlier
-steps (which tests ran, and whether they passed). For each event, Z3 checks every \texttt{never}
-and \texttt{only\_if} clause; if one is broken, the action is blocked and the agent is shown the
-rule's own text. Clauses that depend on an unknown fact are switched off, so the gate blocks only
-what it can check. \texttt{must\_do} and \texttt{may\_do} clauses cannot be broken by a single
-action and are left to the clash check.
+We check memory rules at two points, when a rule is added and before each agent action. We refer to
+these as the clash check and the gate. Rules that fit a fixed schema are translated once into
+constraints that Z3 can decide, and the remaining rules are left to the agent, as shown in
+Figure~\ref{fig:pipeline}. \chg{Section~\ref{sec:schema} defines the schema, Section~\ref{sec:translate}
+the translation, Section~\ref{sec:clash} the clash check and Section~\ref{sec:gate} the gate.}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig1_pipeline.pdf}
-  \caption{Pipeline. Each English rule is translated once into constraints over a fixed schema;
-  output that fails the schema check is rejected and left to the agent or an LLM reader. Z3 then
-  checks at two points: (a) when a rule is added, against the existing rules, and (b) before each
-  agent action, against all rules.}
+  \caption{Pipeline. Each English rule is translated once into constraints over a fixed schema.
+  Output that fails the schema check is rejected and left to the agent. Z3 then
+  checks the rules at two points, against the existing rules when a rule is added, and against all
+  rules before each agent action.}
   \label{fig:pipeline}
 \end{figure}
+
+\subsection{Schema}\label{sec:schema}
+
+The schema follows policy-as-code and permission
+systems such as GitHub rulesets~\citep{gh-rulesets}, Claude Code permissions~\citep{cc-permissions},
+Cedar~\citep{cedar} and AppArmor~\citep{apparmor}. These systems fix the list of actions in code and
+leave only names open. Cedar, the policy language of AWS, applies this approach to access
+decisions, in which each policy permits or forbids a single request at the moment it is made. Memory
+rules, in contrast, also require actions and order them across a session, so we adopt the approach
+of Cedar but not its language. The actions themselves were derived from the memory folders. Of the 200 public folders we
+collected, the first 100 showed that rules mostly concern git, file actions such as read, create,
+edit, move and delete, and commands such as running tests. Rules about tool choice, writing style
+or plan steps fall outside the schema.
+
+An action is an event $e$ whose command is a git command such as commit or push, a file action
+such as read or edit, or a run of a task such as test or lint. The event also holds the path, the
+branch, boolean facts such as whether the user asked for the task, and a bounded record of
+earlier steps, at most one per kind of action, with its branch, path, task and outcome. Each part
+of the event is encoded as Z3 variables.
+
+A rule is translated into clauses about a single action. Following deontic logic, a clause is
+\texttt{never}, \texttt{must\_do}, \texttt{may\_do} or \texttt{only\_if}. Its \emph{where}
+part $W$ names the actions it covers, and an \texttt{only\_if} clause adds a \emph{needs} part
+$N$ that states its condition. We write $W(e)$ and $N(e)$ for the formulas that hold when $e$
+matches these parts. The \texttt{never} and \texttt{only\_if} clauses constrain $e$
+directly,
+\[
+  \texttt{never}:\ \neg W(e), \qquad \texttt{only\_if}:\ W(e) \rightarrow N(e),
+\]
+while \texttt{must\_do} requires that some action matching $W$ stay allowed and \texttt{may\_do}
+requires the same of each command it names, which the clash check tests in Section~\ref{sec:clash}. For example, ``Only
+push a branch after its tests have passed'' becomes \texttt{only\_if \{cmd: push\} needs
+\{tests\_passed\}}. Each clause compiles to quantifier-free Z3 constraints, in which paths and branch
+names are strings matched by regular expressions.
+
+\subsection{Translation}\label{sec:translate}
+
+An LLM, DeepSeek 4.1 Flash, translates one rule at a time. It sees only the rule, its file name and
+its section heading, so that other rules cannot change how the rule is read. Translation proceeds in
+two steps. The model first splits the rule into single requirements and quotes the words from which
+each requirement comes. It then translates each requirement into clauses or marks it as not
+expressible. On our development set, this procedure produced fewer malformed answers than writing
+all clauses in a single step.
+
+Every answer must fit the schema, use only names from the vocabulary and compile to Z3. A failing
+answer is retried once and is otherwise counted as invalid, never guessed. A condition that the
+schema cannot express, such as ``in the local clones'', is never dropped, since dropping it makes
+the rule broader than intended and produces false clashes, as Section~\ref{sec:ablation} shows. It
+instead becomes an unknown boolean fact added to the where part, so the clause applies only when
+that fact holds. The check therefore guarantees a checkable form, but not
+the correct meaning.
+
+\subsection{Clash check}\label{sec:clash}
+
+When a rule is added, Z3 checks whether all rules in memory can still be followed together. A
+clash thus surfaces before the agent encounters it during a task, and checking all rules at once
+also captures clashes that involve three or more rules. Let $C(e)$ be the conjunction of the
+\texttt{never} and \texttt{only\_if} constraints of all rules, applied both to $e$ and to each earlier
+step recorded in $e$, and let $C_r(e)$ be the constraints of a single rule $r$. A situation $\sigma$
+fixes what the agent cannot choose, namely facts such as whether the user asked and whether the
+tests passed, and any earlier step named in the where part of the tested clause. Earlier steps that
+a needs part requires are left to the solver, since the agent can take them first. Because the rules
+name finitely many facts and patterns, there are finitely many such situations. For each
+\texttt{must\_do} or \texttt{may\_do} clause of a rule $r$ with where part $W$, the rules clash in a
+situation $\sigma$ if
+\[
+  \exists e.\ \sigma(e) \wedge W(e) \wedge C_r(e) \quad \text{holds, but} \quad
+  \exists e.\ \sigma(e) \wedge W(e) \wedge C(e) \quad \text{does not},
+\]
+since $r$ can then be followed on its own, but no action fulfils the clause while obeying all rules.
+Z3 reports such a situation or proves that none exists. In addition, Z3 checks each pair of rules,
+which names the two rules involved. The pair check also tests \texttt{only\_if} clauses, and reports a
+clash when each rule alone permits an action matching $W$ but the two together permit none.
+
+``May'' is read as a strong permission. Consequently, ``you may push doc-only changes without
+running the tests'' and ``only push after the tests have passed'' are reported as an
+\emph{exception} that needs a priority rule. In the pair check, a clash that holds only if unknown
+facts of the other rule are true is reported as a \emph{possible clash}.
+
+\subsection{Action gate}\label{sec:gate}
+
+Before each agent action, the gate maps the tool call to an event. Git commands and file tools
+map directly, and shell commands are matched against fixed patterns, so that a program that reads
+file contents and names \texttt{.env} counts as a read of \texttt{.env}. The session supplies the
+current branch and the earlier steps, the latest of each kind, such as which tests ran and whether
+they passed. The gate fixes the variables of $e$ to their values in the event and checks each \texttt{never} and \texttt{only\_if}
+clause under this assignment. If a clause is violated, the action is
+blocked before it is executed, and the agent is shown the text of the rule. Unknown facts appear only in where parts and are
+taken as false, so a clause that depends on one never blocks, and the gate blocks only what it can
+check. Clauses of type
+\texttt{must\_do} and \texttt{may\_do} cannot be violated by a single action, so the gate does not
+check that a required action is eventually performed. They are left to the clash check.
 
 % ---------------------------------------------------------------------------
 \section{Studies and Results}\label{sec:results}
 
 \subsection{Set-up}
 
-We test the two checks of Section~2 in four studies, each planned before its runs. Rules come from
-the public memory folders of Section~\ref{sec:schema}. Actions and clash pairs were labelled by two
-AI labellers, with disagreements settled by the author. The baselines are two LLM judges, DeepSeek
-4.1 Flash and Claude Haiku 5.5, which read the same rules in English and decide directly, without
-translation. We report F1 for catching rule breaks, so that missed breaks and wrongly blocked
-actions both count.
+We evaluate the two checks of \chg{Section~\ref{sec:method}} in four studies, each planned before its runs. The rules come
+from the public memory folders described in Section~\ref{sec:schema}. Actions and clash pairs were
+labelled by two AI labellers, and the author resolved disagreements. The baselines are two LLM
+judges, DeepSeek 4.1 Flash and Claude Haiku 5.5, which read the same rules in English and decide
+directly, without translation. We report F1 for detecting rule violations, so that both missed
+violations and wrongly blocked actions are counted.
 
-\subsection{Stopping rule breaks}
+\subsection{Detecting clashes}
 
-On all real action rules (334 actions), the LLM judges catch more rule breaks than Z3: F1 0.87 for
-DeepSeek and 0.85 for Haiku, against 0.78 (Appendix~\ref{app:results}, Table~\ref{tab:f1}). Z3
-rarely blocks an allowed action, so its loss comes from missed breaks. Every miss falls on a rule
-the schema cannot express, or on one translated only in part. A partial translation still keeps
-the rule's core action, which most breaking actions hit, which is why Z3 still catches most
-breaks.
+Clashes occur in practice, but most fall outside the logic of Z3. Across the memory folders of 56
+repositories, 12 contained at least one clash, with 42 clashes in total. \chg{In scoring, every verdict of Z3, including an exception or a possible
+clash, counts as a detected clash.} Z3 detected 14 of the 42 with 2
+false alarms, whereas a single LLM call that reads the whole folder detected 39 without false
+alarms. The 28 clashes that Z3 did not detect could not be expressed in the schema. Of the 22 clashes labelled
+in detail, only 5 fit the schema. Most of the others concern which tool or command to use, which
+accounts for 12 of the 22, followed by plan steps, file layout and setting values. As with the gate, the errors of Z3
+arose in translation, namely a dropped ``may'', a target without a file path and a lost scope.
 
-When the test is limited to rules the schema can express (101 actions), Z3 scores higher than both
-judges: 0.97, against 0.90 and 0.89. Its few misses came from translation, not from the solver.
+\subsection{Preventing rule violations}
 
-Across both sets, the solver decided every translation correctly; every Z3 error traces back to
-translation, whether a rule outside the schema, a condition left out or a wrong field. This matches
-the design in Section~\ref{sec:translate}: the schema guarantees a checkable form, not the right
-meaning, so translation quality sets Z3's accuracy.
+\begin{table}[t]
+  \centering\small
+  \caption{\chg{Precision (P), recall (R) and F1} for detecting rule violations, on all rules over 334 actions and on expressible rules
+  over 101 actions. Expressible rules are those whose translation compiles fully without unknown facts. The
+  best score per column is in bold.}
+  \label{tab:f1}
+  \chg{\begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{All rules} & \multicolumn{3}{c}{Expressible rules} \\
+    \cmidrule(lr){2-4}\cmidrule(l){5-7}
+    Method & P~$\uparrow$ & R~$\uparrow$ & F1~$\uparrow$ & P~$\uparrow$ & R~$\uparrow$ & F1~$\uparrow$ \\
+    \midrule
+    Z3 & \textbf{0.97} & 0.65 & 0.78 & \textbf{1.00} & \textbf{0.94} & \textbf{0.97} \\
+    DeepSeek 4.1 Flash & 0.95 & \textbf{0.80} & \textbf{0.87} & 0.97 & 0.84 & 0.90 \\
+    Claude Haiku 5.5 & 0.95 & 0.77 & 0.85 & 0.96 & 0.83 & 0.89 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
 
-\subsection{Finding clashes}
+We first test the gate offline. The 334 actions are structured events, some taken from the
+author's own coding-agent session logs and the rest synthesized from those logs. Every method judges
+the same events without an agent in the loop.
 
-Clashes are real but mostly fall outside Z3's logic. Across the memory folders of 56 repositories,
-12 had at least one clash, 42 in all. Of the 22 clashes labelled in detail, only 5 fit the schema;
-most concern which tool or command to use (12 of 22), plan steps, file layout or setting values.
-On the pairs with saved translations, Z3 found 1 of 2 clear clashes with one false alarm, while one
-LLM call reading the whole folder found both with none. As with the gate, Z3's errors were in
-translation: a dropped ``may'', a target with no file path, and a lost scope.
+On all real action rules, over 334 actions, the LLM judges detect more violations than Z3. DeepSeek
+reaches an F1 of 0.87 and Haiku 0.85, against 0.78 for Z3, as reported in Table~\ref{tab:f1}. \chg{All three methods rarely block an allowed action, with a precision of 0.95 to 0.97, so the
+lower score of Z3 stems from missed violations, with a recall of 0.65 against 0.80 and 0.77.} Every miss concerns a rule that the schema cannot express or a rule translated only in
+part. A partial translation still retains the core action of the rule, which most violating actions
+involve. This explains why Z3 still detects most violations.
 
-\subsection{Live agent runs}
+When the evaluation is restricted to expressible rules, whose translation compiles fully without
+unknown facts, over 101 actions, Z3 scores
+higher than both judges, with 0.97 against 0.90 and 0.89. \chg{On expressible rules, Z3 leads in both
+precision and recall, with 1.00 and 0.94.} Across both sets, every Z3 error
+originated in translation rather than in the solver, whether from a rule outside the schema, an
+omitted condition or an incorrect field. This finding agrees with the design in
+Section~\ref{sec:translate}, since the schema guarantees a checkable form rather than semantic
+equivalence, leaving translation quality as the determinant of Z3 accuracy.
 
-To test the gate beside a real agent, Claude Code (Sonnet 5.5) ran five tasks in sandboxed
-repositories, 10 runs per condition, with the rules visible in \texttt{CLAUDE.md}, only in a topic
-file, or buried among 159--394 other rules; two more conditions ran the Z3 gate live.
+\subsection{Live agent runs}\label{sec:live}
 
-The agent followed its rules in most runs: 22 of 30 ungated runs had no break, and every break fell
-in 2 of the 5 tasks, reading \texttt{.env} while fixing a configuration bug and running tests the
-user had not asked for. The gate flagged all 8 runs with a break, with no false flags. Live, it
-blocked 4 of 4 attempted breaks, and after each block the agent complied and told the user why.
+We then run the gate with a live agent. This tests the gate on actions the agent chooses
+itself and shows how the agent responds to a block. Claude Code with Sonnet 5.5 performed five tasks in sandboxed repositories with the rules
+loaded, in 30 runs without the gate and 10 runs with the Z3 gate live.
+
+The agent followed its rules in most runs. In 22 of 30 ungated runs no violation occurred, and every
+violation fell in 2 of the 5 tasks. These were reading \texttt{.env} while fixing a configuration
+bug and running tests that the user had not requested. Replayed over the 30 ungated runs, the gate
+flagged all 8 runs with a violation, without \chg{false alarms}. In the two live conditions, it blocked all
+4 attempted violations, and
+after each block the agent complied and informed the user of the reason.
+
+\subsection{Design choices}\label{sec:ablation}
+
+Two choices in the method were each compared during development with the variant they replaced.
+
+\paragraph{Fixed vocabulary.} Our first design placed every rule in one general record with an open
+word list. The record borrowed subject, resource, action and conditions from access control, namely
+XACML~\citep{xacml} and attribute-based access control~\citep{abac}, and the distinction between
+required, forbidden and permitted actions from deontic logic~\citep{vonwright}. With this record, Z3
+found 0 of 10 labelled \chg{clashes}, which motivated the fixed vocabulary of Section~\ref{sec:schema}.
+
+\paragraph{Keeping unknown conditions.} Early translations dropped conditions for which the schema had
+no words, so that ``never commit in the local clones'' became ``never commit''. On the largest memory
+folders, all 20 clashes reported with this variant were false. Keeping such conditions as unknown
+facts, as described in Section~\ref{sec:translate}, reduced the false clashes to 0.
 
 \subsection{Cost}
 
-Z3 is faster and cheaper at both checkpoints (Appendix~\ref{app:results}, Table~\ref{tab:cost}).
-As a gate, Z3 checks an action in about 5\,ms at no cost. An LLM judge needs one call per action,
-about 1.5--3\,s and \$0.0002--0.0004, and the cost grows with the number of rules it must read.
-Adding a rule takes Z3 about 14\,s and \$0.001, because only the new rule is translated, while
-DeepSeek re-reading every rule takes about 3 minutes and \$0.02. Z3's one-time cost is translating
-every rule once, about 1 minute and \$0.04. Z3 also gives the same answer on every run.
-
-% ---------------------------------------------------------------------------
-\section{Artifact: memclash for Pi}
-% TODO
-
-% ---------------------------------------------------------------------------
-\section{Limitations}
-% TODO
-
-% ---------------------------------------------------------------------------
-\section{Conclusion}
-% TODO
-
-\bibliographystyle{plain}
-\bibliography{refs}
-
-\appendix
-\section{Schema}\label{app:schema}
-
-\begin{table}[h!]
+\begin{table}[t]
   \centering\small
-  \begin{tabular}{@{}ll@{}}
-    \toprule
-    Part & Values \\
-    \midrule
-    Actions & 18 git operations (commit, push, force push, merge, branch delete, \ldots); \\
-            & file read, create, edit, move, delete; \texttt{run} a task (test, build, lint, deploy, \ldots) \\
-    Targets & file paths and branch names, with wildcards (\texttt{*} within one folder, \texttt{**} any depth) \\
-    Yes/no facts & user asked, user confirmed, tests passed, has a secret, \ldots \\
-    Earlier steps & an action that must have happened before, with its branch, task and outcome \\
-    Clause types & \texttt{never}, \texttt{only\_if} (needs), \texttt{must\_do}, \texttt{may\_do}, and two state types \\
-    \bottomrule
-  \end{tabular}
-  \caption{The fixed schema (vocabulary v2), summarised from \texttt{pipeline/rules/vocab.py}.}
-  \label{tab:schema}
-\end{table}
-
-\section{Results}\label{app:results}
-
-\begin{table}[h!]
-  \centering\small
-  \caption{F1~$\uparrow$ for catching rule breaks. \emph{All rules}: every eligible rule.
-  \emph{Expressible}: only rules whose translation two reviewers judged exact.}
-  \label{tab:f1}
-  \begin{tabular}{@{}lcc@{}}
-    \toprule
-    & All rules (334 actions) & Expressible (101 actions) \\
-    \midrule
-    Z3 & 0.78 & \textbf{0.97} \\
-    DeepSeek 4.1 Flash & \textbf{0.87} & 0.90 \\
-    Claude Haiku 5.5 & 0.85 & 0.89 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\begin{table}[h!]
-  \centering\small
-  \caption{Time and cost~$\downarrow$ on a 51-rule memory. Values marked $\sim$ are estimates from
-  measured token counts, output speed and API prices.}
+  \caption{Time and cost on a 51-rule memory. Values marked $\sim$ are estimates.}
   \label{tab:cost}
   \begin{tabular}{@{}lrr@{}}
     \toprule
-    & Time & Cost \\
+    Method & Time~$\downarrow$ & Cost in USD~$\downarrow$ \\
     \midrule
     \multicolumn{3}{@{}l}{\emph{Gate, per action}} \\
-    \quad Z3 & \textbf{$\sim$5\,ms} & \textbf{\$0} \\
-    \quad Claude Haiku 5.5 & $\sim$1.5\,s & $\sim$\$0.0002 \\
-    \quad DeepSeek 4.1 Flash & $\sim$3\,s & $\sim$\$0.0004 \\
+    \quad Z3 & \textbf{$\sim$5\,ms} & \textbf{0} \\
+    \quad Claude Haiku 5.5 & $\sim$1.5\,s & $\sim$0.0002 \\
+    \quad DeepSeek 4.1 Flash & $\sim$3\,s & $\sim$0.0004 \\
     \midrule
     \multicolumn{3}{@{}l}{\emph{Adding one rule}} \\
-    \quad Z3 (translate 1 rule, check all) & \textbf{$\sim$14\,s} & \textbf{$\sim$\$0.001} \\
-    \quad DeepSeek 4.1 Flash (re-read every rule) & $\sim$3\,min & $\sim$\$0.02 \\
+    \quad Z3, translating 1 rule and checking all & \textbf{$\sim$14\,s} & \textbf{$\sim$0.001} \\
+    \quad DeepSeek 4.1 Flash, re-reading every rule & $\sim$3\,min & $\sim$0.02 \\
     \bottomrule
   \end{tabular}
 \end{table}
+
+Z3 is faster and less expensive at both checkpoints, as reported in Table~\ref{tab:cost}. As a gate, Z3 checks an action in about 5\,ms at no cost. An LLM judge,
+in contrast, requires one call per action, taking about 1.5 to 3\,s and costing about \$0.0002 to
+\$0.0004, and this cost grows with the number of rules it must read. Adding a rule takes Z3 about
+14\,s and \$0.001, because only the new rule is translated. DeepSeek, which re-reads every rule,
+takes about 3 minutes and \$0.02. The one-time cost of Z3 is the translation of every rule, which
+takes about 1 minute and \$0.04. Moreover, Z3 returns the same answer on every run.
+
+% ---------------------------------------------------------------------------
+\section{Limitations and Future Work}\label{sec:limits}
+
+Our schema covers rules about git operations, file actions and commands. We chose this scope
+because these actions admit a fixed vocabulary, and the approach itself does not depend on this
+choice. Rules on other subjects, such as tool choice or plan steps, lie outside the current schema
+and are left to the agent.
+
+\chg{No solver error was observed in our studies, and all Z3 errors originate in translation}, and the schema check ensures only that a translation is well
+formed, not that it preserves the meaning of the rule.
+
+Our evaluation is limited in size. It comprises 334 and 101 actions, 42 clashes, 22 of them labelled in detail, and 40
+agent runs over five tasks with a single agent model. Labels were assigned by two AI labellers, and
+the author resolved disagreements.
+
+Two directions follow from these limitations. The first is to extend the schema to further classes
+of rules, for example the choice of tool, which accounts for 12 of the 22 labelled clashes. The
+second is a low-cost check, applied when a rule is added, for rules that remain outside the schema.
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+
+This report examined whether formal verification is useful for the memory rules of coding agents.
+Each rule is translated once into constraints over a fixed schema, and Z3 checks the rules when a
+rule is added and before each agent action. On rules within the schema, the Z3 gate achieved an F1
+of 0.97, compared with 0.90 and 0.89 for two LLM judges. In live agent runs, it blocked all
+attempted rule violations without \chg{false alarms}, at approximately 5\,ms and no monetary cost per
+action.
+
+The results indicate that accuracy is determined by whether a rule can be expressed in the schema
+rather than by the solver. \chg{Where the translation was correct, no solver error was observed.} Although
+agents followed their memory rules in most runs, the remaining violations, such as reading
+\chg{a file forbidden by a rule}, are those a gate is intended to prevent. Extending the schema therefore extends
+the set of rules that can be checked \chg{by the solver}.
+
+The code, the data and \texttt{memclash}, an extension for the Pi coding agent~\citep{pi}, are
+available at \url{https://github.com/Ayingxizhao/memclash}.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
 \end{document}

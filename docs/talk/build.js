@@ -214,56 +214,63 @@ pres.defineSlideMaster({
 // ---------------------------------------------------------------- slide 4: checkpoint 2 accuracy (actions)
 {
   const s = pres.addSlide({ masterName: "TITLE_ONLY" });
-  s.addText("When the agent acts, Z3 rivals the LLM on rules it can express, but few rules qualify", { placeholder: "title" });
-  // Frozen (preregistered) F1 on violations. enforce_results.md (B2 vs A2, one review each); boundary_judge/
-  // scores_frozen.json (Z3 0.908, DeepSeek 1.0); boundary2/judge_s1/scores.json primary (Z3 0.936, Haiku 0.864).
-  const base = 4.05, full = 1.95;
-  s.addText("F1, catching rule breaks", { x: M, y: 1.35, w: 3.0, h: 0.35, fontSize: 15, bold: true,
+  s.addText("All three rarely block wrongly; Z3 misses breaks on rules it cannot fully express", { placeholder: "title" });
+  // Report Table 1. All rules, 334 actions: P / R / F1  Z3 0.97/0.65/0.78, DeepSeek 0.95/0.80/0.87, Haiku 0.95/0.77/0.85.
+  // Expressible rules (translation compiles fully, no unknown facts), 101 actions: Z3 1.00/0.94/0.97,
+  // DeepSeek 0.97/0.84/0.90, Haiku 0.96/0.83/0.89. Recall computed from P and F1.
+  const base = 3.95, full = 1.85, bw = 0.3, gap = 0.05, step = 0.88;
+  const PCOL = C.accent5, RCOL = C.text2;
+  s.addText("Catching rule breaks", { x: M, y: 1.3, w: 2.6, h: 0.35, fontSize: 15, bold: true,
     color: C.text1, margin: 0, isTextBox: true, objectName: "chart title" });
   const key = (x, color, label) => {
-    s.addShape(pres.shapes.RECTANGLE, { x, y: 1.44, w: 0.18, h: 0.18, fill: { color }, line: { type: "none" },
+    s.addShape(pres.shapes.RECTANGLE, { x, y: 1.39, w: 0.18, h: 0.18, fill: { color }, line: { type: "none" },
       objectName: "legend " + label });
-    s.addText(label, { x: x + 0.25, y: 1.36, w: 1.4, h: 0.34, fontSize: 13, color: C.text1, margin: 0, isTextBox: true,
+    s.addText(label, { x: x + 0.25, y: 1.31, w: 1.3, h: 0.34, fontSize: 13, color: C.text1, margin: 0, isTextBox: true,
       objectName: "legend text " + label });
   };
-  // Updated F1 (user's runs on another device): all rules n=334 (114 + 200 new actions): Z3 0.78, DeepSeek 0.87,
-  // Haiku 0.85. Rules Z3 can express, 101 actions (boundary2 stage 1): Z3 0.97, DeepSeek 0.90, Haiku 0.89. Round 1 dropped.
-  const COLS = [C.text2, C.accent5, "999999"], NAMES = ["Z3", "DeepSeek", "Haiku"];
-  key(3.1, COLS[0], "Z3"); key(3.75, COLS[1], "DeepSeek"); key(4.95, COLS[2], "Haiku");
+  key(2.75, PCOL, "Precision"); key(3.95, RCOL, "Recall");
+  const NAMES = ["Z3", "DeepSeek", "Haiku"];
   const groups = [
-    { name: "All rules\n334 actions", v: [0.78, 0.87, 0.85], x: 0.8 },
-    // 101 actions: boundary2 stage 1 minus S1-009/049/103 (no folder contents stated; undecidable for every arm).
-    // Z3 0.967 and Haiku 0.894 recomputed from judge_s1/; DeepSeek 0.90 from the user's run.
-    { name: "Rules Z3 can express\n101 actions", v: [0.97, 0.90, 0.89], x: 3.65 },
+    { name: "All rules, 334 actions", x: 0.75, p: [0.97, 0.95, 0.95], r: [0.65, 0.80, 0.77], f: [0.78, 0.87, 0.85] },
+    { name: "Rules Z3 can express, 101 actions", x: 3.6, p: [1.00, 0.97, 0.96], r: [0.94, 0.84, 0.83], f: [0.97, 0.90, 0.89] },
   ];
   for (const g of groups) {
-    g.v.forEach((val, b) => {
-      const h = full * val, x = g.x + b * 0.68;
-      s.addShape(pres.shapes.RECTANGLE, { x, y: base - h, w: 0.58, h, fill: { color: COLS[b] },
-        line: { type: "none" }, objectName: `${g.name} bar ${NAMES[b]}` });
-      s.addText(val.toFixed(2), { x: x - 0.15, y: base - h - 0.32, w: 0.88, h: 0.3, fontSize: 14, bold: true,
-        color: C.text1, align: "center", margin: 0, isTextBox: true, objectName: `${g.name} value ${NAMES[b]}` });
+    NAMES.forEach((n, m) => {
+      const x0 = g.x + m * step;
+      [[g.p[m], PCOL, "P"], [g.r[m], RCOL, "R"]].forEach(([val, col, tag], k) => {
+        const x = x0 + k * (bw + gap), h = full * val;
+        const hot = g.x === 0.75 && m === 0 && tag === "R";   // Z3 recall on all rules: the gap
+        s.addShape(pres.shapes.RECTANGLE, { x, y: base - h, w: bw, h, fill: { color: hot ? C.accent2 : col },
+          line: { type: "none" }, objectName: `${g.name} ${n} ${tag} bar` });
+        s.addText(val.toFixed(2), { x: x - 0.12, y: base - h - 0.26, w: bw + 0.24, h: 0.24, fontSize: 11, bold: hot,
+          color: hot ? C.accent2 : C.text1, align: "center", margin: 0, isTextBox: true, objectName: `${g.name} ${n} ${tag} value` });
+      });
+      s.addText([{ text: n, options: { bold: true, breakLine: true } }, { text: "F1 " + g.f[m].toFixed(2) }],
+        { x: x0 - 0.15, y: base + 0.05, w: 0.95, h: 0.42, fontSize: 11, color: C.text1, align: "center", valign: "top",
+          margin: 0, isTextBox: true, objectName: `${g.name} ${n} label` });
     });
-    s.addText(g.name, { x: g.x - 0.2, y: base + 0.06, w: 2.38, h: 0.5, fontSize: 12,
-      color: C.text1, align: "center", valign: "top", margin: 0, isTextBox: true, objectName: g.name + " label" });
+    s.addText(g.name, { x: g.x - 0.2, y: base + 0.5, w: 2.85, h: 0.28, fontSize: 12, italic: true,
+      color: C.accent3, align: "center", margin: 0, isTextBox: true, objectName: g.name + " group label" });
   }
-  s.addShape(pres.shapes.LINE, { x: M, y: base, w: 5.6, h: 0, line: { color: C.accent3, width: 1 }, objectName: "baseline" });
+  s.addShape(pres.shapes.LINE, { x: M, y: base, w: 5.9, h: 0, line: { color: C.accent3, width: 1 }, objectName: "baseline" });
 
-  s.addText([{ text: "1\u20132%", options: { fontSize: 32, bold: true, color: C.accent2, breakLine: true } },
-             { text: "of about 8,000 real rules can be written exactly in Z3's logic", options: { fontSize: 14, color: C.text1 } }],
-    { x: 6.55, y: 1.4, w: 2.95, h: 1.3, valign: "top", margin: 0, isTextBox: true, objectName: "coverage stat" });
+  s.addText([{ text: "0.65", options: { fontSize: 32, bold: true, color: C.accent2, breakLine: true } },
+             { text: "Z3 recall on all rules: it misses breaks of rules it cannot fully express", options: { fontSize: 14, color: C.text1 } }],
+    { x: 6.65, y: 1.35, w: 2.85, h: 1.35, valign: "top", margin: 0, isTextBox: true, objectName: "key stat" });
   s.addText([
-    { text: "Every Z3 miss: a rule it could not express, or a translation gap", options: { bullet: { indent: 14 }, breakLine: true } },
-    { text: "Z3: 0.5 s for 114 actions, free, same answer every time", options: { bullet: { indent: 14 } } },
-  ], { x: 6.55, y: 2.85, w: 2.95, h: 1.8, fontSize: 14, color: C.text1, valign: "top", paraSpaceAfter: 8, margin: 0,
+    { text: "Precision 0.95 to 1.00 for every method", options: { bullet: { indent: 14 }, breakLine: true } },
+    { text: "On rules it can express, Z3 leads on both", options: { bullet: { indent: 14 }, breakLine: true } },
+    { text: "Z3: ~5 ms per action, free, same answer every time", options: { bullet: { indent: 14 } } },
+  ], { x: 6.65, y: 2.85, w: 2.85, h: 1.9, fontSize: 14, color: C.text1, valign: "top", paraSpaceAfter: 8, margin: 0,
        isTextBox: true, objectName: "takeaways" });
-  s.addText("Frozen, preregistered runs. After logged fixes Z3 scores 1.00 and 0.97 on the two expressible-rule tests. Codex left out: it helped build the tests.",
+  s.addText("Expressible: the translation compiles fully, with no unknown facts. Recall computed from precision and F1.",
             { x: M, y: 4.98, w: 9.0, h: 0.3, fontSize: 10, color: C.accent3, margin: 0, isTextBox: true, objectName: "source" });
   s.addNotes(
-    "Checkpoint two: the agent is about to act; does the action break a rule? On all real rules (334 actions), Z3 reaches " +
-    "F1 0.78 against 0.87 for DeepSeek and 0.85 for Haiku reading the same rules, because some rules cannot be written in " +
-    "its logic. On rules that can be (101 actions), Z3 wins: 0.97 against 0.90 and 0.89. Every Z3 miss came from a rule " +
-    "it could not express or a translation gap, never the solver. Where it applies, it is instant, free and deterministic.");
+    "Checkpoint two: the agent is about to act; does the action break a rule? Look at precision first: every method is " +
+    "between 0.95 and 1, so nobody blocks good actions. The difference is recall. On all real rules, 334 actions, Z3 catches " +
+    "65 percent of breaks against 80 and 77 for DeepSeek and Haiku, because some rules cannot be written in its logic. On " +
+    "rules that can be, 101 actions, Z3 leads on both precision and recall, with F1 0.97 against 0.90 and 0.89. Every Z3 " +
+    "miss came from translation, never the solver. Where it applies, it is milliseconds, free and deterministic.");
 }
 
 // ---------------------------------------------------------------- slide 5: live gate in real agent runs

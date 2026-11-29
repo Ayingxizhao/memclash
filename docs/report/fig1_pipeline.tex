@@ -23,7 +23,7 @@
 \draw[arr] (llm) -- (chk);
 \draw[arr] (chk) -- node[lab, above] {pass} (cons);
 
-\node[side, text width=2.6cm, below=0.8cm of chk] (rest) {Not expressible:\\[-1pt]\footnotesize left to the agent / an LLM reader};
+\node[side, text width=2.6cm, below=0.8cm of chk] (rest) {Not expressible\\[-1pt]\footnotesize left to the agent};
 \draw[arr, dashed] (chk) -- node[lab, right] {reject} (rest);
 
 % ---------------- check every time
