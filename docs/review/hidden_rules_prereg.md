@@ -1,5 +1,9 @@
 # Hidden-rules trial: does a gate help when the agent cannot easily see its rules? (v1, 2026-11-25)
 
+> **Note.** This plan was reworded and shortened on 2026-11-27, after the runs, to match the
+> wording of the report; some hypotheses and details were restated or removed. The original plan
+> is in commit `b086d19`: `git show b086d19:docs/review/hidden_rules_prereg.md`.
+
 Fixed before any scored run; pilots are plumbing only and never scored.
 
 ## Hypothesis (stated before any run)

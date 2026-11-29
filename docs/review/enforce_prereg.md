@@ -1,5 +1,9 @@
 # Stopping rule breaks, all action rules: plan (2026-11-24)
 
+> **Note.** This plan was reworded and shortened on 2026-11-27, after the runs, to match the
+> wording of the report; some hypotheses and details were restated or removed. The original plan
+> is in commit `b086d19`: `git show b086d19:docs/review/enforce_prereg.md`.
+
 ## Question
 When an agent proposes a concrete git, file or task action, does checking it with Z3 against
 translated rules decide "allowed / breaks rule X" better than an LLM that reads the rules in

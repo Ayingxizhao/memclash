@@ -1,5 +1,9 @@
 # Rules Z3 can express, round 1: plan (2026-11-24)
 
+> **Note.** This plan was reworded and shortened on 2026-11-27, after the runs, to match the
+> wording of the report; some hypotheses and details were restated or removed. The original plan
+> is in commit `b086d19`: `git show b086d19:docs/review/boundary_prereg.md`.
+
 Follow-up to `enforce_results.md`, with a narrower set of rules.
 
 ## Goal
