@@ -1,11 +1,14 @@
 /**
  * memclash for Pi: a Z3 gate over the agent's memory rules (test use only).
  *
- * - Gives the agent exactly one memory file (MEMCLASH_MEMORY, default MEMORY.md) in its prompt.
+ * - Gives the agent exactly one memory file (MEMCLASH_MEMORY, default AGENTS.md) in its prompt.
  * - Before every tool call, asks `memclash gate`; blocks the call if it breaks a compiled rule.
  * - Before the agent changes the memory file, compiles the new content and runs `memclash check`.
  *   If a new rule clashes with an old one, the user chooses: keep the old rule, replace it, or keep
  *   both. If the change deletes an old rule that the new one contradicts, the user confirms it. After an allowed change the rules are recompiled so the gate uses them.
+ * - The memory file changes only through those checked tools: the gate blocks shell writes to it, and
+ *   the sandbox denies them for every program. A change made some other way is found before the next
+ *   action (against .memclash/compiled/) and checked the same way.
  * - /memclash [status|compile|clash|rules]   (rules: see rules-view.ts)
  * - git hooks (git-hooks.ts) and, on macOS, a file sandbox (sandbox.ts) check actions at runtime too.
  *
@@ -22,7 +25,7 @@ import { explainDenied, sandboxEnabled, wrapBash } from "./sandbox.ts";
 
 const ROOT = process.env.MEMCLASH_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PY = process.env.MEMCLASH_PY ?? join(ROOT, ".venv/bin/python");
-const MEMORY = process.env.MEMCLASH_MEMORY ?? "MEMORY.md";
+const MEMORY = process.env.MEMCLASH_MEMORY ?? "AGENTS.md";
 // MEMCLASH_SHOW_MEMORY=0 hides the memory file from the agent: only the gate knows the rules
 const SHOW_MEMORY = process.env.MEMCLASH_SHOW_MEMORY !== "0";
 
@@ -93,16 +96,17 @@ export default function (pi: ExtensionAPI) {
   const CONFIRM = "Yes, replace the old rule";
 
   const approved = new Set<string>(); // old rules the user already chose to replace
-  async function checkMemoryEdit(event: any, ctx: any) {
-    const next = nextMemory(event.toolName, event.input, ctx.cwd);
-    if (next === null) return;
+
+  // `memclash check` on a proposed memory text; old: the old text if not the file on disk
+  async function checkText(next: string, ctx: any, old?: string) {
     mkdirSync(join(ctx.cwd, ".memclash"), { recursive: true });
     const file = join(ctx.cwd, ".memclash/next_memory.md");
     writeFileSync(file, next);
-    ctx.ui.notify(`memclash: checking the new rule(s) against ${MEMORY} ...`, "info");
-    const c = await core(["check", ctx.cwd, MEMORY, file], ctx.cwd);
-    c.replaced = c.replaced.filter((x: { removed: string }) => !approved.has(x.removed)); // already chosen by the user
-    if (!c.clashes.length && !c.replaced.length) return;
+    return core(["check", ctx.cwd, MEMORY, file, ...(old ? ["--old", old] : [])], ctx.cwd);
+  }
+
+  // the clashes and overwrites of a check, as lines for the user
+  function describe(c: any) {
     const added = new Set<string>(c.new_rules);
     const eg = (a?: Record<string, unknown>) => a ? ` (e.g. ${a.cmd}${a.branch ? " on " + a.branch : ""})` : "";
     const lines: string[] = [];
@@ -114,8 +118,49 @@ export default function (pi: ExtensionAPI) {
     }
     for (const x of c.replaced as { removed: string; new: string; action?: Record<string, unknown> }[])
       lines.push(`  - new: "${x.new}"\n    deletes and overrides: "${x.removed}"${eg(x.action)}`);
+    return lines.join("\n");
+  }
+
+  // The memory file changed without the edit / write tools (shell writes are blocked, so: an editor,
+  // a script outside the sandbox, another program). Before the next action, check that change against
+  // the copy compiled last (.memclash/compiled/), as if it were an edit: on a clash the user chooses.
+  const RESTORE = `Restore the last checked version of ${MEMORY}`;
+  const ACCEPT = "Keep the change (the gate switches to the new rules)";
+  async function checkOutsideChange(ctx: any) {
+    const copy = join(ctx.cwd, ".memclash/compiled", MEMORY), mem = join(ctx.cwd, MEMORY);
+    if (!existsSync(copy)) return;
+    const now = existsSync(mem) ? readFileSync(mem, "utf8") : null;
+    if (now === readFileSync(copy, "utf8")) return;
+    const restore = () => {
+      writeFileSync(mem, readFileSync(copy));
+      ctx.ui.notify(`memclash: ${MEMORY} restored to the last checked version`, "info");
+    };
+    if (now === null) { // deleted: compiling nothing would drop every rule
+      if (ctx.hasUI && await ctx.ui.confirm(`memclash: ${MEMORY} was deleted`, `${RESTORE}?`)) restore();
+      else ctx.ui.notify(`memclash: ${MEMORY} is missing; the gate keeps the last compiled rules`, "warning");
+      return;
+    }
+    ctx.ui.notify(`memclash: ${MEMORY} changed outside the edit tools; checking the change ...`, "warning");
+    const c = await checkText(now, ctx, copy);
+    if (c.clashes.length || c.replaced.length) {
+      const summary = `memclash: ${MEMORY} was changed outside the edit tools, and the change conflicts with existing rules:\n${describe(c)}`;
+      if (!ctx.hasUI) return { block: true, reason: `${summary}\nAsk the user to resolve ${MEMORY} before going on.` };
+      if (await ctx.ui.select(summary, [RESTORE, ACCEPT]) !== ACCEPT) { restore(); return; }
+    }
+    const r = await core(["compile", ctx.cwd, "--memory", MEMORY], ctx.cwd);
+    ctx.ui.notify(`memclash: ${MEMORY} recompiled after an outside change, ${r.gate} gate rules`, "info");
+  }
+
+  async function checkMemoryEdit(event: any, ctx: any) {
+    const next = nextMemory(event.toolName, event.input, ctx.cwd);
+    if (next === null) return;
+    ctx.ui.notify(`memclash: checking the new rule(s) against ${MEMORY} ...`, "info");
+    const c = await checkText(next, ctx);
+    c.replaced = c.replaced.filter((x: { removed: string }) => !approved.has(x.removed)); // already chosen by the user
+    if (!c.clashes.length && !c.replaced.length) return;
+    const added = new Set<string>(c.new_rules);
     const oldRules = [...new Set((c.clashes as { english: string[] | null }[]).flatMap((x) => (x.english ?? []).filter((r) => !added.has(r))))];
-    const summary = `memclash: this change to ${MEMORY} conflicts with existing rules:\n${lines.join("\n")}`;
+    const summary = `memclash: this change to ${MEMORY} conflicts with existing rules:\n${describe(c)}`;
     if (!ctx.hasUI) return { block: true, reason: `${summary}\nAsk the user what to do before changing ${MEMORY}.` };
     // a clash between rules that would both stay: keep old / replace / keep both
     // only an overwrite of an old rule: confirm it or keep the old rule
@@ -140,6 +185,8 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(bypass, "warning");
       return { block: true, reason: bypass };
     }
+    const outside = await checkOutsideChange(ctx);
+    if (outside) return outside;
     if (["edit", "write"].includes(event.toolName) && isMemory((event.input as any)?.path, ctx.cwd)) {
       const r = await checkMemoryEdit(event, ctx);
       if (r) return r;

@@ -3,16 +3,18 @@
   PYTHONPATH=pipeline uv run python -m rules.memclash compile <repo> [--memory <file>]
       Extract rules from the repo's memory files (AGENTS.md, CLAUDE.md, .claude/memory/*.md, or
       only <file> if given), translate each into the fixed schema (LLM), and write
-      <repo>/.memclash/rules.json.
+      <repo>/.memclash/rules.json, and a copy of each memory file as compiled (.memclash/compiled/).
+      After a first compile, only changed lines go to the LLM; unchanged rules keep their translation.
   PYTHONPATH=pipeline uv run python -m rules.memclash gate <repo> '<tool call json>'
       {"tool": "bash"|"read"|"edit"|"write", "input": {...}, "prior": [events]} ->
       {"block": bool, "reason": str, "events": [...], "breaks": [...]}
   PYTHONPATH=pipeline uv run python -m rules.memclash clash <repo>
       Check all translated rules for clashes: every pair, then all rules together.
-  PYTHONPATH=pipeline uv run python -m rules.memclash check <repo> <memory file> <new content file>
+  PYTHONPATH=pipeline uv run python -m rules.memclash check <repo> <memory file> <new content file> [--old FILE]
       Before the memory file is changed: compile the new content in <repo>/.memclash/preview/ and
       report the clashes that involve a rule the change adds, and old rules the change deletes
-      that the new rule contradicts (a silent overwrite).
+      that the new rule contradicts (a silent overwrite). --old: the old content, if not the file
+      on disk (a change made outside the edit tools is checked against the compiled copy).
 
 All output is JSON on stdout. Everything memclash writes stays in <repo>/.memclash/, including the
 LLM cache, so running it never touches this project's data.
@@ -97,7 +99,33 @@ def repair(answer):
     return {**answer, "clauses": clauses, "repaired": True} if changed else None
 
 
+def _norm(text):
+    return " ".join(text.split())
+
+
+def _previous(out):
+    """The last compile's rules (translated and not), by memory file, if any."""
+    recs = []
+    for name in ("rules.json", "untranslated.json"):
+        if (out / name).exists():
+            recs += json.load(open(out / name))["rules"]
+    return recs
+
+
+def _changed(old_text, new_text):
+    """(unchanged lines, new or changed lines) of a memory file, compared line by line."""
+    old = {ln.strip() for ln in old_text.splitlines()}
+    same, added = [], []
+    for ln in new_text.splitlines():
+        (same if ln.strip() in old else added).append(ln)
+    return "\n".join(same), "\n".join(ln for ln in added if ln.strip())
+
+
 async def _compile(repo, only=None):
+    """Compile the memory files into rules. After a first compile, only the lines that changed since
+    (against .memclash/compiled/) go to the LLM: a rule whose quote sits in unchanged lines keeps its
+    translation and id, a rule whose lines changed or were deleted is dropped, and new lines are
+    extracted and translated. Without a previous compile, the whole file is extracted."""
     import llm as llm_mod
     out = Path(repo) / ".memclash"
     out.mkdir(exist_ok=True)
@@ -106,16 +134,25 @@ async def _compile(repo, only=None):
     from extract import extract_file
     from rules.translate import translate_all
     llm = llm_mod.LLM()
-    rules = []
+    prev = _previous(out)
+    kept_prev, rules = [], []
     files = memory_files(repo, only)
     for f in files:
-        good, _ = await extract_file(llm, f.name, f.read_text())
-        rules += [{"folder": "repo", "file": str(f.relative_to(repo)), "rule": r["rule"],
-                   "quote": r["quote"]} for r in good]
-    for i, r in enumerate(rules, 1):
+        name, text = str(f.relative_to(repo)), f.read_text()
+        copy = out / "compiled" / name
+        olds = [r for r in prev if r.get("file") == name]
+        if olds and copy.exists():
+            same, added = _changed(copy.read_text(), text)
+            kept_prev += [r for r in olds if _norm(r.get("quote") or r["rule"]) in _norm(same)]
+            text = added
+        if text.strip():
+            good, _ = await extract_file(llm, f.name, text)
+            rules += [{"folder": "repo", "file": name, "rule": r["rule"], "quote": r["quote"]} for r in good]
+    used = [int(r["id"][1:]) for r in prev if str(r.get("id", ""))[1:].isdigit()]
+    for i, r in enumerate(rules, max(used, default=0) + 1):  # new ids: a dropped rule's id is not reused
         r["id"] = f"R{i}"
     # plain JSON (the strict-tool beta endpoint 404s); 3 tries per rule, keep the first valid one
-    done = await translate_all(llm, rules, runs=3, use_tool=False)
+    done = await translate_all(llm, rules, runs=3, use_tool=False) if rules else []
     from rules.translate import errors, load
     validator = load()[1]
     kept, left = [], []
@@ -131,8 +168,17 @@ async def _compile(repo, only=None):
         tr = any_branch(max(oks, key=lambda t: len(gate_clauses(t))) if oks else runs[0])
         rec = {**r, "translation": tr, "gate": gate_usable(tr)}
         (kept if tr.get("status") == "ok" else left).append(rec)
+    for r in kept_prev:  # unchanged rules, as compiled before
+        (kept if r["translation"].get("status") == "ok" else left).append(r)
+    order = lambda r: int(r["id"][1:]) if str(r["id"])[1:].isdigit() else 0
+    kept.sort(key=order)
+    left.sort(key=order)
+    rules = rules + kept_prev
     sources = [str(f.relative_to(repo)) for f in files]
     json.dump({"sources": sources, "rules": kept}, open(out / "rules.json", "w"), indent=1)
+    for f in files:  # the memory as compiled: a later change made some other way is found against it
+        (out / "compiled" / f.relative_to(repo)).parent.mkdir(parents=True, exist_ok=True)
+        (out / "compiled" / f.relative_to(repo)).write_bytes(f.read_bytes())
     json.dump({"rules": left}, open(out / "untranslated.json", "w"), indent=1)
     return {"rules": len(rules), "translated": len(kept), "gate": sum(r["gate"] for r in kept),
             "untranslated": len(left), "sources": sources, "out": str(out / "rules.json")}
@@ -143,13 +189,36 @@ def load_rules(repo):
     return json.load(open(p))["rules"] if p.exists() else []
 
 
+def memory_sources(repo):
+    """The memory files the rules were compiled from."""
+    p = Path(repo) / ".memclash" / "rules.json"
+    return json.load(open(p)).get("sources", []) if p.exists() else []
+
+
+WRITES = {"edit", "create", "delete", "move"}
+
+
+def memory_writes(repo, evs):
+    """Memory files a shell command would change. Only the edit / write tools may change them, since
+    those calls are checked for clashes before the file is written."""
+    mem = set(memory_sources(repo))
+    return sorted({p for e in evs if e.get("cmd") in WRITES
+                   for p in (e.get("path"), e.get("dest_path")) if p in mem})
+
+
 # ---------------------------------------------------------------- gate: tool call -> events
 # the mapping lives in rules/events/ (shell base; git, path and task levels)
 
 
 def gate(repo, call):
     """Verdict for one agent tool call: its events, checked against the gate rules."""
-    return verdict(repo, events(call, repo), call.get("prior", []), call.get("flags", {}))
+    evs = events(call, repo)
+    hit = memory_writes(repo, evs) if call.get("tool") == "bash" else []
+    if hit:
+        return {"block": True, "events": evs, "breaks": [], "reason":
+                f"Blocked by memclash: {', '.join(hit)} is the project memory. Change it with the edit or "
+                "write tool, not the shell, so memclash can check the new rules for clashes first."}
+    return verdict(repo, evs, call.get("prior", []), call.get("flags", {}))
 
 
 def verdict(repo, evs, prior=(), host_flags=None):
@@ -205,10 +274,11 @@ def _sync_cache(src, dst):
         d.write_bytes(s.read_bytes())
 
 
-def check(repo, memory, new_file):
-    """Clashes a proposed memory file would add, judged before the file is written."""
+def check(repo, memory, new_file, old_file=None):
+    """Clashes a proposed memory file would add, judged before the file is written. old_file: the
+    old content, if not the file on disk."""
     import shutil
-    cur = Path(repo) / memory
+    cur = Path(old_file) if old_file else Path(repo) / memory
     old_text = " ".join(cur.read_text().split()) if cur.exists() else ""
     tmp = Path(repo) / ".memclash" / "preview"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -216,6 +286,13 @@ def check(repo, memory, new_file):
     (tmp / memory).parent.mkdir(parents=True, exist_ok=True)
     (tmp / memory).write_text(Path(new_file).read_text())
     _sync_cache(repo, tmp)  # unchanged rules translate from the cache
+    src = Path(repo) / ".memclash"
+    (tmp / ".memclash").mkdir(exist_ok=True)
+    for name in ("rules.json", "untranslated.json"):  # and keep their translations: only changes go to the LLM
+        if (src / name).exists():
+            shutil.copy(src / name, tmp / ".memclash" / name)
+    if (src / "compiled").exists():
+        shutil.copytree(src / "compiled", tmp / ".memclash" / "compiled")
     asyncio.run(_compile(str(tmp), memory))
     _sync_cache(tmp, repo)  # keep the new translations for the real compile after the edit
     # a rule is new if its verbatim quote is not in the current file (the LLM may reword old rules)
@@ -248,7 +325,7 @@ def main(argv=None):
     elif cmd == "clash":
         res = clash(repo)
     elif cmd == "check":
-        res = check(repo, argv[2], argv[3])
+        res = check(repo, argv[2], argv[3], argv[argv.index("--old") + 1] if "--old" in argv else None)
     else:
         raise SystemExit(__doc__)
     print(json.dumps(res, default=str))

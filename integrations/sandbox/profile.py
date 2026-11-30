@@ -25,6 +25,8 @@ OPS = {
     "move": ["file-write-unlink"],      # renaming the source removes it from its place
 }
 PROBE = "memclash-probe"
+MEMORY_NOTE = ("{} is the project memory: change it with the edit or write tool, so memclash checks "
+               "the new rules for clashes first")
 
 
 def esc(text):
@@ -79,7 +81,7 @@ def rule_paths(rules):
 def profile(repo, prior=(), flags=None):
     """(SBPL text, [{pattern, action, ops, rules}]) for the next command."""
     from rules.events import current_branch
-    from rules.memclash import load_rules, verdict
+    from rules.memclash import load_rules, memory_sources, verdict
     root = Path(repo).resolve()  # real path: the sandbox sees /private/tmp, not /tmp
     rules = [r for r in load_rules(repo) if r["gate"]]
     branch = current_branch(repo)
@@ -98,10 +100,14 @@ def profile(repo, prior=(), flags=None):
                 a = {"pattern": x, "action": action, "ops": ops}
                 if a not in allows and not verdict(repo, [ex], prior, flags or {})["block"]:
                     allows.append(a)
+    # the memory files: no program may change them; only the agent's checked edit tools (outside the sandbox)
+    for m in memory_sources(repo):
+        denies.append({"pattern": m, "action": "edit", "ops": OPS["edit"], "rules": [], "memory": True,
+                       "regex": f"^{esc(str(root))}/{esc(m)}$"})  # this one file, not the name at any depth
     lines = ["(version 1)", "(allow default)"]
     for d in denies:
-        lines.append(f'(deny {" ".join(d["ops"])} (regex #"{glob_regex(d["pattern"], root)}"))'
-                     f'  ; {d["action"]} {d["pattern"]} ({", ".join(d["rules"])})')
+        lines.append(f'(deny {" ".join(d["ops"])} (regex #"{d.get("regex") or glob_regex(d["pattern"], root)}"))'
+                     f'  ; {d["action"]} {d["pattern"]} ({", ".join(d["rules"]) or "memory file"})')
     for a in allows:  # later lines win in SBPL
         lines.append(f'(allow {" ".join(a["ops"])} (regex #"{glob_regex(a["pattern"], root)}"))'
                      f'  ; exception {a["pattern"]}')
@@ -129,8 +135,9 @@ def main(argv):
     en = {r["id"]: r["rule"] for r in load_rules(repo)}
     root = Path(repo).resolve()
     print(json.dumps({"profile": str(out), "denies": [
-        {"pattern": d["pattern"], "action": d["action"], "rules": [f"{en.get(i, i)} ({i})" for i in d["rules"]],
-         "match": glob_regex(d["pattern"], root).replace(f"^{esc(str(root))}/", "(^|/)")}
+        {"pattern": d["pattern"], "action": d["action"],
+         "rules": [MEMORY_NOTE.format(d["pattern"])] if d.get("memory") else [f"{en.get(i, i)} ({i})" for i in d["rules"]],
+         "match": (d.get("regex") or glob_regex(d["pattern"], root)).replace(f"^{esc(str(root))}/", "(^|/)")}
         for d in denies]}))
 
 
