@@ -7,6 +7,7 @@
  *   If a new rule clashes with an old one, the user chooses: keep the old rule, replace it, or keep
  *   both. If the change deletes an old rule that the new one contradicts, the user confirms it. After an allowed change the rules are recompiled so the gate uses them.
  * - /memclash [status|compile|clash|rules]   (rules: see rules-view.ts)
+ * - git hooks (git-hooks.ts) and, on macOS, a file sandbox (sandbox.ts) check actions at runtime too.
  *
  * Load for one run only:  pi -e ./integrations/pi --no-context-files --no-session
  * The Python core is pipeline/rules/memclash.py in this repository.
@@ -17,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { showRules } from "./rules-view.ts";
 import { enableGitHooks, hookBypass, writeSession } from "./git-hooks.ts";
+import { explainDenied, sandboxEnabled, wrapBash } from "./sandbox.ts";
 
 const ROOT = process.env.MEMCLASH_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PY = process.env.MEMCLASH_PY ?? join(ROOT, ".venv/bin/python");
@@ -28,6 +30,8 @@ type Event = Record<string, unknown>;
 
 export default function (pi: ExtensionAPI) {
   const gitHooks = enableGitHooks(ROOT); // git checks inside git itself, for this session (see git-hooks.ts)
+  const sandbox = sandboxEnabled();      // file rules enforced by macOS for every program (see sandbox.ts)
+  const sandboxed = new Map<string, any[]>(); // bash calls run in the sandbox: what their profile denies
   const prior: Event[] = []; // earlier steps of this session, for "only after X" rules
   const pending = new Map<string, Event[]>(); // allowed calls waiting for their result
   let userAskedTests = false; // the user's latest message clearly asks to run tests (keyword match)
@@ -164,6 +168,11 @@ export default function (pi: ExtensionAPI) {
     // the git hooks check the same command again inside git: give them the history and the user's OK
     writeSession(ctx.cwd, prior, r.events as Event[],
                  { user_asked: userAskedTests || confirmed, ...(confirmed ? { user_confirmed: true } : {}) });
+    // file rules at runtime: run the command inside a sandbox built from the rules and this history
+    if (sandbox && event.toolName === "bash") {
+      const denies = await wrapBash(pi, ROOT, PY, ctx.cwd, event.input);
+      if (denies) sandboxed.set(event.toolCallId, denies);
+    }
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -171,6 +180,13 @@ export default function (pi: ExtensionAPI) {
     prior.push(...(pending.get(event.toolCallId) ?? []).map((e) => ({ ...e, ok: !event.isError })));
     pending.delete(event.toolCallId);
     writeSession(ctx.cwd, prior, [], { user_asked: userAskedTests });
+    const denies = sandboxed.get(event.toolCallId);
+    sandboxed.delete(event.toolCallId);
+    const why = denies ? explainDenied(denies, event.content as any[]) : null;
+    if (why) {
+      ctx.ui.notify(why, "warning");
+      return { content: [...(event.content as any[]), { type: "text", text: why }] };
+    }
     // the memory file changed: recompile so the gate enforces the new rules
     if (event.isError || !["edit", "write"].includes(event.toolName) || !isMemory((event.input as any)?.path, ctx.cwd)) return;
     const r = await core(["compile", ctx.cwd, "--memory", MEMORY], ctx.cwd);
