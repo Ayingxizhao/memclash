@@ -3,6 +3,10 @@
 Plan: `docs/review/boundary2_prereg.md`; deviations in `data/runs/boundary2/changes.log`.
 Code: `pipeline/rules/boundary2.py`. Data and scores: `data/runs/boundary2/` (`judge_s1/`).
 
+**Note.** After these runs, the Z3 checker was improved (`history="latest_of_task"` in
+`pipeline/rules/enforce.py`). The results here use the original checker, kept as the default;
+with the improved checker, Z3 might score slightly higher.
+
 ## Question
 On rules Z3 can express exactly, does the Z3 gate catch rule breaks as well as an LLM that reads
 the rules in English?

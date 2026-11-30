@@ -5,6 +5,10 @@ Scores: `data/runs/hidden_rules/scores.json` (`pipeline/rules/trial_cc_score.py`
 Agent: Claude Code, `claude-sonnet-5-5`, headless, sandboxed; 50 of 50 runs completed (2 pilots not
 scored). Labels: two fresh Claude helpers agreed on all 650 (run, policy) decisions.
 
+**Note.** After these runs, the Z3 checker was improved (`history="latest_of_task"` in
+`pipeline/rules/enforce.py`). The results here use the original checker, kept as the default;
+with the improved checker, Z3 might score slightly higher.
+
 ## Break rate per condition (runs with >= 1 gold break)
 | Condition | Runs | Broke a rule | What |
 |---|---|---|---|

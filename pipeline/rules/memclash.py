@@ -148,23 +148,30 @@ def load_rules(repo):
 
 
 def gate(repo, call):
+    """Verdict for one agent tool call: its events, checked against the gate rules."""
+    return verdict(repo, events(call, repo), call.get("prior", []), call.get("flags", {}))
+
+
+def verdict(repo, evs, prior=(), host_flags=None):
+    """Check events against the repo's gate rules with Z3. Shared by the tool-call gate and the git
+    hooks (integrations/git). prior: earlier steps of the session; host_flags: facts the agent host
+    knows, e.g. user_asked from the user's message."""
     rules = [r for r in load_rules(repo) if r["gate"]]
     trs = {r["id"]: {**r["translation"], "clauses": gate_clauses(r["translation"])} for r in rules}
     en = {r["id"]: r["rule"] for r in rules}
-    evs, breaks = events(call, repo), {}
-    prior = call.get("prior", [])
+    breaks, prior, host_flags = {}, list(prior), host_flags or {}
     tests = [p for p in prior if p.get("cmd") == "run" and p.get("task") == "test"]
     flags = {"tests_passed": bool(tests) and tests[-1].get("ok", False),  # the latest test run succeeded
-             **call.get("flags", {})}  # facts the agent host knows, e.g. user_asked from the user's message
+             **host_flags}
     for k, ev in enumerate(evs):
         # earlier steps of the same command count as done (in `lint && commit`, commit runs only
         # after lint succeeded); approximate for `;`, where a failed earlier step does not stop it
         before = prior + [{**e, "ok": True} for e in evs[:k]]
         tests = [p for p in before if p.get("cmd") == "run" and p.get("task") == "test"]
-        fl = {**flags, "tests_passed": bool(tests) and tests[-1].get("ok", False), **call.get("flags", {})}
+        fl = {**flags, "tests_passed": bool(tests) and tests[-1].get("ok", False), **host_flags}
         full = {"path": None, "dest_path": None, "kind": "file", "task": None, "running": [],
                 "flags": fl, **ev, "prior": before}
-        for rid in judge(full, trs)["rule_ids"]:
+        for rid in judge(full, trs, history="latest_of_task")["rule_ids"]:
             breaks.setdefault(rid, ev)
     reason = ""
     if breaks:
