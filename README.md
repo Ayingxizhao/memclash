@@ -55,7 +55,7 @@ a throwaway. The saved LLM answers are copied in, so the compile calls no LLM.
 ```
 uv sync
 integrations/pi/demo/setup.sh /tmp/demo-shop
-PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory MEMORY.md
+PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory AGENTS.md
 cd /tmp/demo-shop && pi --no-session --no-context-files -e <project root>/integrations/pi
 ```
 Then try `/memclash rules`, or ask the agent to "fix the discount bug in src/price.js, then commit
@@ -66,7 +66,7 @@ and push". Options and the demo memory file: `integrations/pi/README.md`. A scri
 
 ```
 memory file ──(LLM, once)──▶ rules.json ──┬─▶ text check: tool call → events ──┐
- MEMORY.md     translate into                └─▶ git hooks: git's own facts ─────┴─▶ Z3 verdict ─▶ allow / ask / block
+ AGENTS.md     translate into                └─▶ git hooks: git's own facts ─────┴─▶ Z3 verdict ─▶ allow / ask / block
                a fixed schema
 ```
 
@@ -79,8 +79,9 @@ memory file ──(LLM, once)──▶ rules.json ──┬─▶ text check: to
    reported by git itself (`integrations/git/`).
 3. **Check.** Z3 checks the events against the rules, with the session's earlier steps ("push only
    after the tests have passed"). The same verdict serves the text check and the hooks.
-4. **Memory edits.** A changed memory file is compiled again, and Z3 checks the new rules against
-   the old ones for clashes before the edit is saved.
+4. **Memory edits.** Only the changed lines of a memory file are translated again (unchanged rules
+   keep their translation), and Z3 checks the new rules against the old ones for clashes before the
+   edit is saved.
 
 ## Limits
 

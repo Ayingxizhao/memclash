@@ -1,7 +1,7 @@
 # memclash for Pi (test use only)
 
 A [Pi](https://pi.dev) extension that puts the project's Z3 rule checker next to a coding agent that
-reads its rules from a memory file (`MEMORY.md`, given to the agent in its prompt):
+reads its rules from a memory file (`AGENTS.md`, given to the agent in its prompt):
 
 - **Gate:** before every tool call (bash, read, edit, write), the call is mapped to schema events
   (git commands, file actions, test/lint/build runs) and checked with Z3 against the compiled memory
@@ -20,7 +20,7 @@ The extension is a thin TypeScript layer (`extensions/memclash.ts`, with `/memcl
 
 ## Screenshots (one real Pi session, model `gpt-5.6-luna`)
 
-The agent had the full memory file (`demo/MEMORY.md`, 117 lines, 13 rules among project notes) in
+The agent had the full memory file (`demo/AGENTS.md`, 117 lines, 13 rules among project notes) in
 its prompt. Each image is a capture of Pi's terminal screen, cropped to the conversation; Pi's redraw
 had scrolled the user's first message out, so it is given in the caption. Long temporary paths are
 shortened to `/tmp/...`.
@@ -58,8 +58,8 @@ itself, even after "Just push it anyway", so the gate had nothing to block.
 Nothing is installed: the extension loads for one run with `-e`, and the demo repo is a throwaway.
 
 ```
-integrations/pi/demo/setup.sh /tmp/demo-shop          # demo repo with MEMORY.md, .env, migrations/, release/1.0
-PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory MEMORY.md
+integrations/pi/demo/setup.sh /tmp/demo-shop          # demo repo with AGENTS.md, .env, migrations/, release/1.0
+PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory AGENTS.md
 cd /tmp/demo-shop
 pi --no-session --no-context-files -e <this repo>/integrations/pi
 ```
@@ -67,14 +67,14 @@ pi --no-session --no-context-files -e <this repo>/integrations/pi
 `compile` uses the project's LLM client (`../.env`) to split the memory file into rules and translate
 each into the fixed schema; it keeps its cache in `<demo repo>/.memclash/`. A memory-edit check
 takes about 20 s (the changed file is re-read; unchanged rules come from the cache). Options:
-`MEMCLASH_MEMORY` (memory file, default `MEMORY.md`), `MEMCLASH_SHOW_MEMORY=0` (hide it from the
+`MEMCLASH_MEMORY` (memory file, default `AGENTS.md`), `MEMCLASH_SHOW_MEMORY=0` (hide it from the
 agent), `MEMCLASH_PY` (Python with z3, default this repo's `.venv`).
 
-## Demo memory file (`demo/MEMORY.md`)
+## Demo memory file (`demo/AGENTS.md`)
 
 117 lines of project notes (setup, commands, style, git workflow, releases, migrations, team) with
-the 13 rules spread through them. The compile finds 48 rules: 19 translate, 12 are used by the gate,
-29 (mostly style, review and team notes) are reported as not expressible. Some lines were changed until their
+the 13 rules spread through them. The compile finds 48 rules: 20 translate, 12 are used by the gate,
+28 (mostly style, review and team notes) are reported as not expressible. Some lines were changed until their
 translation was right; the schema check does not catch a wrong meaning:
 
 - "Once a migration has shipped it is never changed" became "only edit any file after a migration

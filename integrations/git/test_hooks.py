@@ -17,7 +17,7 @@ HOOKS = ROOT / "integrations" / "git" / "hooks"
 def repo(tmp_path_factory):
     d = tmp_path_factory.mktemp("shop") / "demo-shop"
     subprocess.run([str(ROOT / "integrations/pi/demo/setup.sh"), str(d)], check=True, capture_output=True)
-    subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "rules.memclash", "compile", str(d), "--memory", "MEMORY.md"],
+    subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "rules.memclash", "compile", str(d), "--memory", "AGENTS.md"],
                    check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT / "pipeline")})
     remote = d.parent / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)

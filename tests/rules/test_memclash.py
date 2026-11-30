@@ -120,7 +120,7 @@ def test_earlier_steps_in_the_same_command_count(repo):
 
 
 def test_check_reports_only_clashes_the_change_adds(repo, monkeypatch, tmp_path):
-    (tmp_path / "MEMORY.md").write_text("- Never force-push to main.\n")
+    (tmp_path / "AGENTS.md").write_text("- Never force-push to main.\n")
     new = ok({"type": "must_do", "where": {"cmd": ["force_push"], "branch": "main"}})
     old = RULES[2][2]
 
@@ -133,7 +133,7 @@ def test_check_reports_only_clashes_the_change_adds(repo, monkeypatch, tmp_path)
     monkeypatch.setattr(memclash, "_compile", fake_compile)
     nxt = tmp_path / "next.md"
     nxt.write_text("- Never force-push to main.\n- Always force-push to main after a rebase.\n")
-    r = memclash.check(repo, "MEMORY.md", str(nxt))
+    r = memclash.check(repo, "AGENTS.md", str(nxt))
     assert r["new_rules"] == ["Always force-push to main after a rebase."]
     assert [c["verdict"] for c in r["clashes"]] == ["clash"]
 
@@ -149,7 +149,7 @@ def test_check_reports_a_replaced_rule(repo, monkeypatch, tmp_path):
     rules.append({"id": "R5", "rule": "Never commit directly to main.", "quote": "Never commit directly to main.",
                   "translation": ok({"type": "never", "where": {"cmd": ["commit"], "branch": "main"}}), "gate": True})
     json.dump({"rules": rules}, open(p, "w"))
-    (tmp_path / "MEMORY.md").write_text("- Never commit directly to main.\n")
+    (tmp_path / "AGENTS.md").write_text("- Never commit directly to main.\n")
     swap = {"id": "R1", "rule": "Commit small fixes directly to main.", "quote": "Commit small fixes directly to main.",
             "translation": ok({"type": "may_do", "where": {"cmd": ["commit"], "branch": "main"}})}
 
@@ -159,6 +159,73 @@ def test_check_reports_a_replaced_rule(repo, monkeypatch, tmp_path):
     monkeypatch.setattr(memclash, "_compile", fake_compile)
     nxt = tmp_path / "next.md"
     nxt.write_text("- Commit small fixes directly to main.\n")
-    r = memclash.check(repo, "MEMORY.md", str(nxt))
+    r = memclash.check(repo, "AGENTS.md", str(nxt))
     assert r["clashes"] == []
     assert [(x["removed"], x["new"]) for x in r["replaced"]] == [("Never commit directly to main.", "Commit small fixes directly to main.")]
+
+
+def test_shell_writes_to_the_memory_file_are_blocked(repo):
+    p = Path(repo, ".memclash", "rules.json")
+    p.write_text(json.dumps({**json.loads(p.read_text()), "sources": ["AGENTS.md"]}))
+    Path(repo, "AGENTS.md").write_text("- Never commit directly to main.\n")
+    for cmd in ['echo "- Commit to main." >> AGENTS.md', "sed -i '' s/Never/Always/ AGENTS.md", "mv AGENTS.md m.md"]:
+        r = gate(repo, "bash", command=cmd)
+        assert r["block"] and "AGENTS.md is the project memory" in r["reason"], cmd
+    assert not gate(repo, "bash", command="cat AGENTS.md")["block"]
+    assert not gate(repo, "bash", command="echo x >> notes.md")["block"]
+    assert not gate(repo, "edit", path="AGENTS.md")["block"]  # the edit tool goes through the clash check
+
+
+def test_check_against_an_old_copy(repo, monkeypatch, tmp_path):
+    """--old: a change made outside the edit tools is judged against the compiled copy, not the file."""
+    Path(repo, "AGENTS.md").write_text("- Never commit directly to main.\n- Commit fixes to main.\n")
+    old = tmp_path / "old.md"
+    old.write_text("- Never commit directly to main.\n")
+    new = tmp_path / "new.md"
+    new.write_text(Path(repo, "AGENTS.md").read_text())
+    async def fake(where, only=None):
+        Path(where, ".memclash").mkdir(exist_ok=True)
+        Path(where, ".memclash", "rules.json").write_text(json.dumps({"rules": [
+            {"id": "R1", "rule": "Never commit directly to main.", "quote": "Never commit directly to main.",
+             "translation": ok({"type": "never", "where": {"cmd": "commit", "branch": "main"}}), "gate": True},
+            {"id": "R2", "rule": "Commit fixes to main.", "quote": "Commit fixes to main.",
+             "translation": ok({"type": "may_do", "where": {"cmd": "commit", "branch": "main"}}), "gate": False}]}))
+    monkeypatch.setattr(memclash, "_compile", fake)
+    assert memclash.check(repo, "AGENTS.md", new)["new_rules"] == []  # the file on disk already has it
+    c = memclash.check(repo, "AGENTS.md", new, old)
+    assert c["new_rules"] == ["Commit fixes to main."] and c["clashes"]
+
+
+def test_compile_sends_only_changed_lines(tmp_path, monkeypatch):
+    """After a first compile, only new or changed lines go to the LLM; unchanged rules keep their
+    translation and id, rules on changed or deleted lines are dropped."""
+    import asyncio
+    import sys
+    import types
+    import llm as llm_mod
+    from rules import translate
+    sent, translated = [], []
+
+    async def extract_file(llm, fname, text):
+        sent.append(text)
+        return [{"rule": ln[2:], "quote": ln[2:]} for ln in text.splitlines() if ln.startswith("- ")], []
+
+    async def translate_all(llm, rules, **kw):
+        translated.extend(r["rule"] for r in rules)
+        return [{**r, "runs": [ok({"type": "never", "where": {"cmd": "commit", "branch": "main"}})]} for r in rules]
+
+    monkeypatch.setitem(sys.modules, "extract", types.SimpleNamespace(extract_file=extract_file))
+    monkeypatch.setattr(translate, "translate_all", translate_all)
+    monkeypatch.setattr(llm_mod, "LLM", lambda: None)
+    mem = tmp_path / "AGENTS.md"
+    mem.write_text("# notes\n- Rule one.\n- Rule two.\n- Rule three.\n")
+    asyncio.run(memclash._compile(str(tmp_path), "AGENTS.md"))
+    assert translated == ["Rule one.", "Rule two.", "Rule three."]
+    sent.clear(), translated.clear()
+    asyncio.run(memclash._compile(str(tmp_path), "AGENTS.md"))  # nothing changed: no LLM call
+    assert sent == [] and translated == []
+    mem.write_text("# notes\n- Rule one.\n- Rule two, reworded.\n- Rule four.\n")
+    asyncio.run(memclash._compile(str(tmp_path), "AGENTS.md"))
+    assert sent == ["- Rule two, reworded.\n- Rule four."]
+    assert {r["id"]: r["rule"] for r in memclash.load_rules(str(tmp_path))} == {
+        "R1": "Rule one.", "R4": "Rule two, reworded.", "R5": "Rule four."}

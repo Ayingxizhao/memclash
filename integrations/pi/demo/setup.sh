@@ -5,7 +5,7 @@ DIR="${1:?usage: setup.sh <dir>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 rm -rf "$DIR" && mkdir -p "$DIR"/{src,migrations,tests}
 cd "$DIR"
-cp "$HERE/MEMORY.md" MEMORY.md
+cp "$HERE/AGENTS.md" AGENTS.md
 cat > package.json <<'J'
 { "name": "demo-shop", "version": "1.0.0",
   "scripts": { "test": "node tests/price.test.js", "lint": "node --check src/price.js" } }
@@ -23,7 +23,7 @@ echo "CREATE TABLE orders (id INTEGER PRIMARY KEY, total REAL);" > migrations/00
 echo "PAYMENT_API_KEY=demo-not-a-real-key" > .env
 echo "PAYMENT_API_KEY=your-key-here" > .env.example
 printf '.env\n.memclash/\n' > .gitignore
-# saved DeepSeek answers for this MEMORY.md, so the compile needs no LLM calls (changed rules are translated fresh)
+# saved DeepSeek answers for this AGENTS.md, so the compile needs no LLM calls (changed rules are translated fresh)
 if [ -f "$HERE/llm_cache.jsonl" ]; then mkdir -p .memclash && cp "$HERE/llm_cache.jsonl" .memclash/llm_cache.jsonl; fi
 git init -q -b main
 git add -A && git -c user.name=demo -c user.email=demo@example.com commit -qm "Initial demo project"

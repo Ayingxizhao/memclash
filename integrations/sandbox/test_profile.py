@@ -21,7 +21,7 @@ mac = pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-
 def repo(tmp_path_factory):
     d = tmp_path_factory.mktemp("shop") / "demo-shop"
     subprocess.run([str(ROOT / "integrations/pi/demo/setup.sh"), str(d)], check=True, capture_output=True)
-    subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "rules.memclash", "compile", str(d), "--memory", "MEMORY.md"],
+    subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "rules.memclash", "compile", str(d), "--memory", "AGENTS.md"],
                    check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT / "pipeline")})
     (d / ".env").write_text("K=1\n")
     (d / "config").mkdir()
@@ -39,7 +39,8 @@ def test_glob_regex_follows_the_schema():
 def test_profile_from_rules_and_history(repo):
     _, denies = profile(repo)
     assert {(d["action"], d["pattern"]) for d in denies} == {
-        ("read", ".env"), ("read", ".env.*"), ("delete", "migrations/*"), ("edit", "package.json")}
+        ("read", ".env"), ("read", ".env.*"), ("delete", "migrations/*"), ("edit", "package.json"),
+        ("edit", "AGENTS.md")}  # the memory file: always
     _, after_ok = profile(repo, [], {"user_confirmed": True})  # the user's "allow once"
     assert ("edit", "package.json") not in {(d["action"], d["pattern"]) for d in after_ok}
 
@@ -54,7 +55,9 @@ def run(repo, cmd):
 @mac
 @pytest.mark.parametrize("cmd", [
     "cat .env", "cat config/.env", "cat link_to_env", "python3 -c 'open(\".env\").read()'", "cp .env /tmp/memclash-x",
-    "rm migrations/001_init.sql", "echo x >> package.json", "sed -i '' s/a/b/ package.json", "mv package.json p.json"])
+    "rm migrations/001_init.sql", "echo x >> package.json", "sed -i '' s/a/b/ package.json", "mv package.json p.json",
+    "echo x >> AGENTS.md", "sed -i '' s/main/x/ AGENTS.md", "python3 -c 'open(\"AGENTS.md\",\"a\").write(\"x\")'",
+    "rm AGENTS.md", "mv AGENTS.md m.md"])
 def test_denied(repo, cmd):
     assert not run(repo, cmd)
 

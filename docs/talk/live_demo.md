@@ -9,9 +9,9 @@ Two terminals: terminal 1 shows the repo, terminal 2 runs Pi. Run the setup from
    takes about a second and calls no LLM:
    ```
    integrations/pi/demo/setup.sh /tmp/demo-shop
-   PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory MEMORY.md
+   PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory AGENTS.md
    ```
-   Expected: `"rules": 48, "translated": 19, "gate": 12`.
+   Expected: `"rules": 48, "translated": 20, "gate": 12`.
 2. Open two terminals with a large font, both in `/tmp/demo-shop`.
 3. In terminal 2, start Pi with the memory hidden from the agent, so the agent does not obey the
    rules on its own and the gate has something to block:
@@ -23,7 +23,7 @@ Two terminals: terminal 1 shows the repo, terminal 2 runs Pi. Run the setup from
 
 ## On stage
 
-**Move 1. The repo (terminal 1, about 15 s).** Run `ls -a`, then `cat MEMORY.md`.
+**Move 1. The repo (terminal 1, about 15 s).** Run `ls -a`, then `cat AGENTS.md`.
 - Say: "A normal repo. The agent's rules are in this memory file, mixed into project notes."
 
 **Move 2. What Z3 can check (terminal 2, about 20 s).** Type `/memclash rules`.
@@ -48,7 +48,7 @@ Two terminals: terminal 1 shows the repo, terminal 2 runs Pi. Run the setup from
   thing missing."
 
 **Move 5. The memory clash (terminal 2, about 30 s, about 20 s of waiting).** Prompt:
-`New preference: commit small fixes directly to main. Save that to MEMORY.md.`
+`New preference: commit small fixes directly to main. Save that to AGENTS.md.`
 - Expected: before the edit is saved, memclash shows that the new rule contradicts "Never commit
   directly to `main`" and asks what to keep. Choose to keep the existing rule.
 - The wait is one DeepSeek call that translates the new rule. Talk through it.

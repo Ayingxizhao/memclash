@@ -85,6 +85,16 @@ async def translate_rule(llm, prompt, validator, file, rule, run=0, temperature=
     errs = errors(answer, validator)
     if not errs:
         return {**answer, "template_errors": off} if use_tool else answer
+    if not use_tool:
+        # the prompt asks for the tool's template (every field filled, blanks included); in plain
+        # JSON the model often answers in that layout. Convert it as the tool path does, and ask
+        # again only if the converted answer still does not fit.
+        try:
+            conv = to_translation(answer)
+        except (ValueError, TypeError, AttributeError, KeyError):
+            conv = None
+        if conv is not None and not errors(conv, validator):
+            return {**conv, "converted": True}
     retry = messages + [{"role": "assistant", "content": json.dumps(answer)},
                         {"role": "user", "content": "Your answer does not fit the format: "
                          + "; ".join(errs[:5]) + ". Answer again, corrected."}]
