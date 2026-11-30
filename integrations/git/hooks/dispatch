@@ -1,0 +1,4 @@
+#!/bin/sh
+# memclash git hook: every hook name in this folder links here; git passes its arguments and input.
+D=$(cd "$(dirname "$0")/.." && pwd)
+exec "${MEMCLASH_PY:-$D/../../.venv/bin/python}" "$D/memclash_hook.py" "$(basename "$0")" "$@"

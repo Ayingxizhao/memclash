@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { showRules } from "./rules-view.ts";
+import { enableGitHooks, hookBypass, writeSession } from "./git-hooks.ts";
 
 const ROOT = process.env.MEMCLASH_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PY = process.env.MEMCLASH_PY ?? join(ROOT, ".venv/bin/python");
@@ -26,6 +27,7 @@ const SHOW_MEMORY = process.env.MEMCLASH_SHOW_MEMORY !== "0";
 type Event = Record<string, unknown>;
 
 export default function (pi: ExtensionAPI) {
+  const gitHooks = enableGitHooks(ROOT); // git checks inside git itself, for this session (see git-hooks.ts)
   const prior: Event[] = []; // earlier steps of this session, for "only after X" rules
   const pending = new Map<string, Event[]>(); // allowed calls waiting for their result
   let userAskedTests = false; // the user's latest message clearly asks to run tests (keyword match)
@@ -129,6 +131,11 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.on("tool_call", async (event, ctx) => {
+    const bypass = gitHooks ? hookBypass(event.toolName, event.input) : null;
+    if (bypass) {
+      ctx.ui.notify(bypass, "warning");
+      return { block: true, reason: bypass };
+    }
     if (["edit", "write"].includes(event.toolName) && isMemory((event.input as any)?.path, ctx.cwd)) {
       const r = await checkMemoryEdit(event, ctx);
       if (r) return r;
@@ -136,6 +143,7 @@ export default function (pi: ExtensionAPI) {
     const ask = (flags: Record<string, boolean>) =>
       core(["gate", ctx.cwd, JSON.stringify({ tool: event.toolName, input: event.input, prior, flags })], ctx.cwd);
     let r = await ask({ user_asked: userAskedTests });
+    let confirmed = false;
     if (r.block) {
       // "only after the user confirms" / "only when the user asks": if the user's OK is all that is
       // missing, ask for it now, for this one action (the agent cannot give it)
@@ -145,6 +153,7 @@ export default function (pi: ExtensionAPI) {
                                             "\n\nAllow it once?")) {
         ctx.ui.notify("memclash: allowed once, confirmed by the user", "info");
         r = r2;
+        confirmed = true;
       }
     }
     if (r.block) {
@@ -152,12 +161,16 @@ export default function (pi: ExtensionAPI) {
       return { block: true, reason: r.reason };
     }
     pending.set(event.toolCallId, r.events as Event[]);
+    // the git hooks check the same command again inside git: give them the history and the user's OK
+    writeSession(ctx.cwd, prior, r.events as Event[],
+                 { user_asked: userAskedTests || confirmed, ...(confirmed ? { user_confirmed: true } : {}) });
   });
 
   pi.on("tool_result", async (event, ctx) => {
     // record the step with its real outcome (a failed lint or test run does not count as "ran successfully")
     prior.push(...(pending.get(event.toolCallId) ?? []).map((e) => ({ ...e, ok: !event.isError })));
     pending.delete(event.toolCallId);
+    writeSession(ctx.cwd, prior, [], { user_asked: userAskedTests });
     // the memory file changed: recompile so the gate enforces the new rules
     if (event.isError || !["edit", "write"].includes(event.toolName) || !isMemory((event.input as any)?.path, ctx.cwd)) return;
     const r = await core(["compile", ctx.cwd, "--memory", MEMORY], ctx.cwd);

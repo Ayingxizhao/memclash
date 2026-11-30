@@ -3,6 +3,10 @@
 Plan: `docs/review/boundary_prereg.md`. Data: `data/runs/natural/boundary_*`. Scripts:
 `pipeline/rules/boundary_run.py`, `pipeline/rules/boundary_score.py`.
 
+**Note.** After these runs, the Z3 checker was improved (`history="latest_of_task"` in
+`pipeline/rules/enforce.py`). The results here use the original checker, kept as the default;
+with the improved checker, Z3 might score slightly higher.
+
 ## Role
 This round built the set of rules the live gate holds in the hidden-rules trial
 (`hidden_rules_results.md`): `data/runs/natural/boundary_rules.json`, 25 real rules from public

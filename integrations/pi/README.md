@@ -15,7 +15,7 @@ reads its rules from a memory file (`MEMORY.md`, given to the agent in its promp
   rules used only to find clashes, and the rules Z3 cannot check, by reason.
 
 The extension is a thin TypeScript layer (`extensions/memclash.ts`, with `/memclash rules` in
-`extensions/rules-view.ts`); the work is done by `pipeline/rules/memclash.py` (`compile`, `gate`,
+`extensions/rules-view.ts` and the git hooks of `integrations/git` turned on by `extensions/git-hooks.ts`); the work is done by `pipeline/rules/memclash.py` (`compile`, `gate`,
 `check`, `clash`) and `pipeline/rules/rules_view.py`.
 
 ## Screenshots (one real Pi session, model `gpt-5.6-luna`)

@@ -3,6 +3,10 @@
 Plan: `docs/review/enforce_prereg.md`. Scores: `data/runs/natural/enforce_judge/`; scripts
 `pipeline/rules/enforce_run.py`, `pipeline/rules/enforce_score.py`.
 
+**Note.** After these runs, the Z3 checker was improved (`history="latest_of_task"` in
+`pipeline/rules/enforce.py`). The results here use the original checker, kept as the default;
+with the improved checker, Z3 might score slightly higher.
+
 ## Question
 When an agent proposes an action, does it break one of the memory rules? Z3 checks the action
 against the translated rules; the baseline is an LLM that reads the same rules in English and
