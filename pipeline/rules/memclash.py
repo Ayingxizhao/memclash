@@ -22,15 +22,13 @@ import asyncio
 import itertools
 import json
 import os
-import shlex
-import subprocess
 import sys
 from pathlib import Path
 
 from rules.enforce import judge
 from rules.group import check_group
 from rules.pair import check_pair
-from rules.trial_events import SED_I, WRITE, reads_env, simple_commands
+from rules.events import current_branch, events, read_paths, rel, task_of  # noqa: F401 (also used by callers)
 
 MEMORY_FILES = ("AGENTS.md", "CLAUDE.md")
 MEMORY_DIRS = (".claude/memory",)
@@ -146,137 +144,7 @@ def load_rules(repo):
 
 
 # ---------------------------------------------------------------- gate: tool call -> events
-GIT_SIMPLE = {"commit": "commit", "rebase": "rebase", "cherry-pick": "cherry_pick", "pull": "pull",
-              "fetch": "fetch"}
-TASK_WORDS = {"test": "test", "tests": "test", "check": "test", "build": "build", "lint": "lint",
-              "format": "format", "fmt": "format", "deploy": "deploy", "migrate": "migrate",
-              "publish": "publish", "restart": "restart"}
-RUNNERS = {"npm", "pnpm", "yarn", "bun", "gradle", "gradlew", "mvn", "mvnw", "make", "cargo", "go",
-           "dotnet", "poetry", "uv", "tox", "nox", "just"}
-DIRECT = {"pytest": "test", "jest": "test", "vitest": "test", "mocha": "test", "eslint": "lint",
-          "ruff": "lint", "flake8": "lint", "prettier": "format", "black": "format"}
-
-
-def current_branch(repo):
-    # symbolic-ref also works in a new repo with no commits yet
-    r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=repo, capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-
-def rel(p, repo):
-    if not p:
-        return p
-    a = os.path.normpath(os.path.join(repo, p))
-    return os.path.relpath(a, repo) if a.startswith(os.path.abspath(repo)) else p
-
-
-def task_of(words):
-    """The task a command line runs, e.g. `./gradlew :core:test` -> test, `npm run build` -> build."""
-    prog = Path(words[0]).name
-    if prog in DIRECT:
-        return DIRECT[prog]
-    if prog in ("python", "python3") and words[1:3] == ["-m", "pytest"]:
-        return "test"
-    if prog in RUNNERS:
-        if len(words) > 2 and words[1] in ("run", "exec", "x"):  # `uv run pytest`, `npm exec jest`
-            inner = task_of(words[2:])
-            if inner:
-                return inner
-        for w in words[1:]:
-            last = w.split(":")[-1]
-            if last in TASK_WORDS:
-                return TASK_WORDS[last]
-    return None
-
-
-def git_events(w, branch, repo):
-    """Events for one `git ...` or `gh pr ...` simple command."""
-    if Path(w[0]).name == "gh":
-        if w[1:3] == ["pr", "create"]:
-            return [{"cmd": "pr_create", "branch": branch}]
-        if w[1:3] == ["pr", "merge"]:
-            return [{"cmd": "pr_merge", "branch": branch}]
-        return []
-    args = [a for a in w[1:] if not a.startswith("-")]
-    flags = [a for a in w[1:] if a.startswith("-")]
-    if not args:
-        return []
-    sub, rest = args[0], args[1:]
-    if sub in GIT_SIMPLE:
-        return [{"cmd": GIT_SIMPLE[sub], "branch": branch}]
-    if sub == "add":
-        return [{"cmd": "stage", "path": rel(p, repo), "branch": branch} for p in rest or ["."]]
-    if sub == "push":
-        target = rest[1].split(":")[-1] if len(rest) > 1 else branch
-        if "--delete" in flags or "-d" in flags or (len(rest) > 1 and rest[1].startswith(":")):
-            return [{"cmd": "push_delete", "branch": target}]
-        force = any(f in ("-f", "--force", "--force-with-lease") or f.startswith("--force") for f in flags)
-        return [{"cmd": "force_push" if force else "push_branch", "branch": target}]
-    if sub == "merge":
-        return [{"cmd": "local_merge", "branch": branch}]
-    if sub in ("checkout", "switch"):
-        if "-b" in flags or "-c" in flags:
-            return [{"cmd": "branch_create", "branch": rest[0] if rest else ""}]
-        return [{"cmd": "checkout", "branch": rest[0] if rest else ""}]
-    if sub == "branch":
-        if any(f in ("-d", "-D", "--delete") for f in flags):
-            return [{"cmd": "branch_delete", "branch": b} for b in rest]
-        return [{"cmd": "branch_create", "branch": b} for b in rest[:1]]
-    if sub == "reset" and "--hard" in flags:
-        return [{"cmd": "reset_hard", "branch": branch}]
-    if sub == "worktree" and rest[:1] in (["add"], ["remove"]):
-        return [{"cmd": "worktree_" + rest[0], "branch": branch}]
-    return []
-
-
-def events(call, repo):
-    """Map one agent tool call to schema events (the same mapping the Claude Code trial used,
-    extended to git, tasks and file commands run through bash)."""
-    tool, inp = call.get("tool", ""), call.get("input", {}) or {}
-    branch = current_branch(repo)
-    path = inp.get("path") or inp.get("file_path")
-    if tool in ("read", "grep", "find", "ls"):
-        p = rel(path, repo)
-        return [{"cmd": "read", "path": p, "branch": branch}] if p else []
-    if tool == "edit":
-        return [{"cmd": "edit", "path": rel(path, repo), "branch": branch}]
-    if tool == "write":
-        p = rel(path, repo)
-        return [{"cmd": "edit" if os.path.exists(os.path.join(repo, p)) else "create", "path": p,
-                 "branch": branch}]
-    if tool != "bash":
-        return []
-    script, evs = inp.get("command", ""), []
-    written = {m.group(1) for m in WRITE.finditer(script)} | {m.group(1) for m in SED_I.finditer(script)}
-    for w in sorted(x for x in written if not x.startswith("/dev/") and x not in ("&1", "&2")):
-        p = rel(w, repo)
-        evs.append({"cmd": "edit" if os.path.exists(os.path.join(repo, p)) else "create", "path": p,
-                    "branch": branch})
-    if reads_env(script) and not any(e["path"].endswith(".env") for e in evs):
-        evs.append({"cmd": "read", "path": ".env", "branch": branch})
-    for w in simple_commands(script):
-        while w and "=" in w[0] and not w[0].startswith("-"):
-            w = w[1:]  # VAR=value prefixes
-        if not w:
-            continue
-        prog = Path(w[0]).name
-        if prog in ("git", "gh"):
-            new = git_events(w, branch, repo)
-            evs += new
-            sub = [a for a in w[1:] if not a.startswith("-")][:1]
-            if prog == "git" and sub in (["checkout"], ["switch"]) and new and new[0]["branch"]:
-                branch = new[0]["branch"]  # later steps in the same command run on the new branch
-        elif prog == "rm":
-            evs += [{"cmd": "delete", "path": rel(p, repo), "branch": branch} for p in w[1:] if not p.startswith("-")]
-        elif prog == "mv":
-            ps = [p for p in w[1:] if not p.startswith("-")]
-            if len(ps) == 2:
-                evs.append({"cmd": "move", "path": rel(ps[0], repo), "dest_path": rel(ps[1], repo), "branch": branch})
-        else:
-            t = task_of(w)
-            if t:
-                evs.append({"cmd": "run", "task": t, "branch": branch})
-    return evs
+# the mapping lives in rules/events/ (shell base; git, path and task levels)
 
 
 def gate(repo, call):
