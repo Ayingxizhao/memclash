@@ -44,6 +44,10 @@ rules used only to find clashes, and the rules Z3 cannot check, with the reason.
 performs a commit, push or branch delete, so a push hidden in a script (`./deploy.sh`,
 `npm run release`) is caught too. Commands that would switch the hooks off are blocked.
 
+**Enforces file rules at runtime (macOS).** Each shell command runs in a macOS sandbox built from
+the rules, so `python -c "open('.env')"`, `cp .env` or a symlink cannot read a protected file, and
+the agent is told which rule refused it (`integrations/sandbox/`).
+
 ## Try it
 
 Test use only: the extension loads for one run with `-e`, nothing is installed, and the demo repo is
@@ -82,8 +86,9 @@ memory file ──(LLM, once)──▶ rules.json ──┬─▶ text check: to
 
 - The schema covers git, file and task rules. Style, process and team rules stay with the agent.
 - The translation can be wrong. The schema forces a checkable form, not the same meaning.
-- The text check reads command text, so a file read or test run can still get past it through an
-  unusual command. Git actions are also checked inside git; paths and tasks have no such second check.
+- The text check reads command text, so an unusual command can get past it. Git actions are also
+  checked inside git, and file actions by a macOS sandbox; task rules (such as running tests) have no
+  such second check.
 - A git hook can block, but cannot ask the user.
 
 ## Results
@@ -114,6 +119,7 @@ it is not evidence for these results.
 ```
 integrations/pi/      the Pi extension (extensions/), demo repo setup and memory file, screenshots
 integrations/git/     git hooks: the same check inside git
+integrations/sandbox/ macOS sandbox profiles: file rules enforced by the OS
 pipeline/rules/       memclash.py (compile / gate / check / clash), events/ (tool call → events),
                       the schema (vocab.py), Z3 model (model.py, patterns.py, state.py), translation
                       (translate.py, template.py, coverage.py), clash checks (pair.py, group.py),
@@ -128,5 +134,6 @@ tests/rules/          unit tests for the schema, Z3 model, clash checks and acti
 ```
 
 Tests: `uv run pytest tests` (schema, Z3 model, clash checks, action check);
-`uv run --with pytest pytest pipeline/rules/events integrations/git` (event mapping, git hooks).
+`uv run --with pytest pytest pipeline/rules/events integrations/git integrations/sandbox` (event mapping,
+git hooks, sandbox).
 LLM keys are read from `../.env`; every LLM call is cached, so a rerun of a finished step is free.
