@@ -13,7 +13,8 @@ from rules.trial_events import READERS, SED_I, WRITE
 VALUE_FLAGS = {"-n", "-c", "-d", "-f", "-e", "-m", "-A", "-B", "-C", "-k", "-t"}  # option followed by a value
 KINDS = {
     "file": {"skip_first": False, "value_flags": VALUE_FLAGS, "code_flags": set()},
-    "pattern": {"skip_first": True, "value_flags": VALUE_FLAGS, "code_flags": set()},
+    # sed / grep / awk: -n, -i, -E are switches; -e / -f give the pattern (then every argument is a file)
+    "pattern": {"skip_first": True, "value_flags": {"-m", "-A", "-B", "-C", "-F", "-v"}, "code_flags": {"-e", "-f"}},
     "program": {"skip_first": True, "value_flags": set(), "code_flags": {"-c", "-e", "--eval", "-p", "--print"}},
 }
 READ_SPEC = {prog: "file" for prog in READERS}

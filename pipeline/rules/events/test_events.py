@@ -39,6 +39,9 @@ def test_env_prefix_dropped():
     ("grep KEY .env", [".env"]), ("grep -i key .env", [".env"]), ("perl -i -pe s/a/b/ .env", []), ("head -n 5 .env", [".env"]), ("cut -d= -f1 .env", [".env"]),
     ("git show HEAD:.env", [".env"]), ("python -c 'print(1)' .env", [".env"]), ("source .env", [".env"]),
     ("node tests/price.test.js", []), ("sed -i s/a/b/ .env", []), ("cat a.txt > .env", ["a.txt"]), ("ls -a", []),
+    # -n is a switch for sed and grep (a value only for head / tail); -e gives the pattern
+    ("sed -n 1,40p AGENTS.md", ["AGENTS.md"]), ("grep -n KEY .env", [".env"]), ("grep -e KEY .env", [".env"]),
+    ("grep -A 2 KEY .env", [".env"]),
 ])
 def test_read_paths(cmd, paths):
     assert [p for w in simple_commands(cmd) for p in read_paths(w)] == paths

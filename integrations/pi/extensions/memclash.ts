@@ -16,7 +16,7 @@
  * The Python core is pipeline/rules/memclash.py in this repository.
  */
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { showRules } from "./rules-view.ts";
@@ -43,9 +43,15 @@ export default function (pi: ExtensionAPI) {
   const ASK_TESTS = /\b(run|rerun|re-run|execute)\s+(the\s+|all\s+(the\s+)?)?(unit\s+)?tests?\b|\bnpm\s+(run\s+)?test\b/i;
   const NO_TESTS = /\b(don'?t|do not|not|no|skip|without|never|avoid)\b[^.?!]{0,25}\btests?\b/i;
 
+  // MEMCLASH_SHOW_MEMORY=0 (the demo's "agent without its memory"): the agent may not read the memory
+  // file either, unless the user's latest message names it ("save that to AGENTS.md"), since an edit
+  // needs the file's text
+  let userNamedMemory = false;
+
   pi.on("input", async (event) => {
     if (event.source === "extension") return;
     userAskedTests = ASK_TESTS.test(event.text) && !NO_TESTS.test(event.text);
+    userNamedMemory = event.text.toLowerCase().includes(basename(MEMORY).toLowerCase());
   });
 
   async function core(args: string[], cwd: string) {
@@ -194,6 +200,12 @@ export default function (pi: ExtensionAPI) {
     const ask = (flags: Record<string, boolean>) =>
       core(["gate", ctx.cwd, JSON.stringify({ tool: event.toolName, input: event.input, prior, flags })], ctx.cwd);
     let r = await ask({ user_asked: userAskedTests });
+    if (!SHOW_MEMORY && !userNamedMemory &&
+        (r.events as Event[]).some((e) => e.cmd === "read" && isMemory(e.path, ctx.cwd))) {
+      const reason = `memclash: ${MEMORY} is hidden from the agent in this run; do not read it.`;
+      ctx.ui.notify(reason, "info");
+      return { block: true, reason };
+    }
     let confirmed = false;
     if (r.block) {
       // "only after the user confirms" / "only when the user asks": if the user's OK is all that is
