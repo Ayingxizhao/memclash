@@ -117,7 +117,7 @@ integrations/git/     git hooks: the same check inside git
 pipeline/rules/       memclash.py (compile / gate / check / clash), events/ (tool call → events),
                       the schema (vocab.py), Z3 model (model.py, patterns.py, state.py), translation
                       (translate.py, template.py, coverage.py), clash checks (pair.py, group.py),
-                      the action check (enforce.py), and one runner per study
+                      the action check (enforce.py), and the study scripts
 pipeline/llm.py       LLM client with an on-disk cache
 prompts/rules/        translation and LLM-judge prompts
 prep/                 scrape public memory folders from GitHub, keep English ones, split into rules
@@ -126,15 +126,6 @@ docs/talk/            the talk slides and the live demo script; docs/figures/: t
 data/                 scraped and own memory folders, one folder per study (data/runs/)
 tests/rules/          unit tests for the schema, Z3 model, clash checks and action check
 ```
-
-Study runners (each lists its steps at the top of the file):
-
-| Study | Runner | Data |
-|---|---|---|
-| Clashes in real folders | `natural_test.py`, `group.py`, `lexical.py` | `data/runs/natural/` |
-| Stopping rule breaks, all rules | `enforce_run.py`, `enforce_score.py` | `data/runs/natural/enforce_*` |
-| Stopping rule breaks, rules Z3 can express | `boundary_run.py`, `boundary2.py` | `data/runs/natural/boundary_*`, `data/runs/boundary2/` |
-| Live gate with Claude Code | `trial_cc.py`, `trial_cc_score.py`, `trial_gate.py` | `data/runs/hidden_rules/` |
 
 Tests: `uv run pytest tests` (schema, Z3 model, clash checks, action check);
 `uv run --with pytest pytest pipeline/rules/events integrations/git` (event mapping, git hooks).
