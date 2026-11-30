@@ -71,6 +71,34 @@ def any_branch(tr):
     return tr
 
 
+CLAUSE_KEYS = {"type", "where", "needs", "when_unmodeled"}
+
+
+def repair(answer):
+    """Fix two format slips whose meaning is exact, in a rejected translation:
+    (1) clause fields such as cmd/branch written next to `type` instead of inside `where`;
+    (2) a list of branches, which the format does not allow: one clause per branch, for never /
+        only_if / may_do clauses only (a list means any of them, as for paths).
+    Returns None if nothing was changed."""
+    changed, clauses = False, []
+    for c in answer.get("clauses") or []:
+        c = json.loads(json.dumps(c))
+        stray = {k: c.pop(k) for k in list(c) if k not in CLAUSE_KEYS}
+        if stray and "where" not in c:
+            c["where"], changed = stray, True
+        elif stray:
+            c.update(stray)  # cannot place them safely: leave the error for the format check
+        br = (c.get("where") or {}).get("branch")
+        # exact only for prohibitions and permissions: "must do X on A or B" is not two duties
+        if (c.get("type") in {"never", "only_if", "may_do"} and isinstance(br, list) and br
+                and all(isinstance(b, str) for b in br)):
+            clauses += [{**c, "where": {**c["where"], "branch": b}} for b in br]
+            changed = True
+        else:
+            clauses.append(c)
+    return {**answer, "clauses": clauses, "repaired": True} if changed else None
+
+
 async def _compile(repo, only=None):
     import llm as llm_mod
     out = Path(repo) / ".memclash"
@@ -90,9 +118,16 @@ async def _compile(repo, only=None):
         r["id"] = f"R{i}"
     # plain JSON (the strict-tool beta endpoint 404s); 3 tries per rule, keep the first valid one
     done = await translate_all(llm, rules, runs=3, use_tool=False)
+    from rules.translate import errors, load
+    validator = load()[1]
     kept, left = [], []
     for r in done:
         runs = r.pop("runs")
+        if not any(t.get("status") == "ok" for t in runs):
+            # no valid try: repair exact format slips, and keep a repair only if it passes the format
+            fixed = [a for t in runs if t.get("status") == "invalid_output"
+                     for a in [repair(t.get("answer") or {})] if a and not errors({k: v for k, v in a.items() if k != "repaired"}, validator)]
+            runs = fixed or runs
         oks = [t for t in runs if t.get("status") == "ok"]
         # among valid tries, keep the one with the most clauses the checker can use exactly
         tr = any_branch(max(oks, key=lambda t: len(gate_clauses(t))) if oks else runs[0])

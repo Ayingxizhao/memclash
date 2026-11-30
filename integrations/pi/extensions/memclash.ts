@@ -6,7 +6,7 @@
  * - Before the agent changes the memory file, compiles the new content and runs `memclash check`.
  *   If a new rule clashes with an old one, the user chooses: keep the old rule, replace it, or keep
  *   both. If the change deletes an old rule that the new one contradicts, the user confirms it. After an allowed change the rules are recompiled so the gate uses them.
- * - /memclash [status|compile|clash]
+ * - /memclash [status|compile|clash|rules]   (rules: see rules-view.ts)
  *
  * Load for one run only:  pi -e ./integrations/pi --no-context-files --no-session
  * The Python core is pipeline/rules/memclash.py in this repository.
@@ -15,6 +15,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { showRules } from "./rules-view.ts";
 
 const ROOT = process.env.MEMCLASH_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PY = process.env.MEMCLASH_PY ?? join(ROOT, ".venv/bin/python");
@@ -128,7 +129,20 @@ export default function (pi: ExtensionAPI) {
       const r = await checkMemoryEdit(event, ctx);
       if (r) return r;
     }
-    const r = await core(["gate", ctx.cwd, JSON.stringify({ tool: event.toolName, input: event.input, prior, flags: { user_asked: userAskedTests } })], ctx.cwd);
+    const ask = (flags: Record<string, boolean>) =>
+      core(["gate", ctx.cwd, JSON.stringify({ tool: event.toolName, input: event.input, prior, flags })], ctx.cwd);
+    let r = await ask({ user_asked: userAskedTests });
+    if (r.block) {
+      // "only after the user confirms": if the user's OK is all that is missing, ask for it now,
+      // for this one action (the agent cannot give it)
+      const r2 = await ask({ user_asked: userAskedTests, user_confirmed: true });
+      if (!r2.block && await ctx.ui.confirm("memclash: this action needs your confirmation",
+                                            r.reason.replace(/^Blocked by memclash: this action breaks/, "This action needs your OK under") +
+                                            "\n\nAllow it once?")) {
+        ctx.ui.notify("memclash: allowed once, confirmed by the user", "info");
+        r = r2;
+      }
+    }
     if (r.block) {
       ctx.ui.notify(r.reason, "warning");
       return { block: true, reason: r.reason };
@@ -147,7 +161,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("memclash", {
-    description: "memclash: status | compile | clash",
+    description: "memclash: status | compile | clash | rules",
     handler: async (args, ctx) => {
       const sub = (args || "status").trim();
       if (sub === "compile") {
@@ -155,6 +169,8 @@ export default function (pi: ExtensionAPI) {
         const r = await core(["compile", ctx.cwd, "--memory", MEMORY], ctx.cwd);
         ctx.ui.notify(`memclash: ${r.rules} rules, ${r.translated} translated, ${r.gate} usable by the gate, ` +
                       `${r.untranslated} not expressible`, "info");
+      } else if (sub === "rules") {
+        await showRules(pi, ctx, ROOT, PY);
       } else if (sub === "clash") {
         const c = await core(["clash", ctx.cwd], ctx.cwd);
         ctx.ui.notify(c.clashes.length ? JSON.stringify(c.clashes, null, 1) : "memclash: no clashes", "info");

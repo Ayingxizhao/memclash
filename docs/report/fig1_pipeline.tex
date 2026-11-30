@@ -32,7 +32,7 @@
 \draw[arr] (cons.east) -- ++(0.5,0) |- (upd.west);
 \draw[arr] (cons.east) -- ++(0.5,0) |- (act.west);
 
-\node[res, text width=2.6cm, right=0.5cm of upd] (upd-out) {clash or\\[-1pt]possible clash\\[-1pt]\footnotesize $\to$ ask the user};
+\node[res, text width=2.6cm, right=0.5cm of upd] (upd-out) {clash,\\[-1pt]possible clash\\[-1pt]\textcolor{red}{or exception}\\[-1pt]\footnotesize $\to$ ask the user};
 \node[res, text width=2.6cm, right=0.5cm of act] (act-out) {allow, or block\\[-1pt]\footnotesize with the rule's own text};
 \draw[arr] (upd) -- node[lab, above] {Z3} (upd-out);
 \draw[arr] (act) -- node[lab, above] {Z3} (act-out);

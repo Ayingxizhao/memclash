@@ -11,10 +11,12 @@ reads its rules from a memory file (`MEMORY.md`, given to the agent in its promp
   - a new rule clashes with a rule that stays: keep the old rule, replace it, or keep both;
   - the change deletes an old rule that the new rule contradicts (a silent overwrite): confirm it or
     keep the old rule.
-- **`/memclash status | compile | clash`.**
+- **`/memclash status | compile | clash | rules`.** `rules` lists the rules the gate checks, the
+  rules used only to find clashes, and the rules Z3 cannot check, by reason.
 
-The extension is a thin TypeScript layer (`extensions/memclash.ts`); the work is done by
-`pipeline/rules/memclash.py` (`compile`, `gate`, `check`, `clash`).
+The extension is a thin TypeScript layer (`extensions/memclash.ts`, with `/memclash rules` in
+`extensions/rules-view.ts`); the work is done by `pipeline/rules/memclash.py` (`compile`, `gate`,
+`check`, `clash`) and `pipeline/rules/rules_view.py`.
 
 ## Screenshots (one real Pi session, model `gpt-5.6-luna`)
 
@@ -71,8 +73,8 @@ agent), `MEMCLASH_PY` (Python with z3, default this repo's `.venv`).
 ## Demo memory file (`demo/MEMORY.md`)
 
 117 lines of project notes (setup, commands, style, git workflow, releases, migrations, team) with
-the 13 rules spread through them. The compile finds 30 rules: 16 translate, 15 are used by the gate,
-14 (style and review notes) are reported as not expressible. Some lines were changed until their
+the 13 rules spread through them. The compile finds 48 rules: 19 translate, 12 are used by the gate,
+29 (mostly style, review and team notes) are reported as not expressible. Some lines were changed until their
 translation was right; the schema check does not catch a wrong meaning:
 
 - "Once a migration has shipped it is never changed" became "only edit any file after a migration

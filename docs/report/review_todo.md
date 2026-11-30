@@ -54,12 +54,12 @@ Status: [x] done, [~] planned or waiting on a decision, [ ] not started.
 ## Wording
 - [ ] 5. Conclusion: add 0.78 vs. 0.87/0.85; tie the 5 ms figure to the 51-rule memory.
 - [x] 6. Exactness claims: "the verdict of Z3 was exact" -> "no solver error was observed".
-- [ ] 7. Introduction: anchor "our trial" to 3.4, full model names at first mention, a bridge
+- [x] 7. Introduction: anchor "our trial" to 3.4, full model names at first mention, a bridge
          sentence before policy as code, a sharper research question.
 - [x] 8. Move "every verdict counts as a flag" from 2.4 to 3.3.
 - [x] 9. Terminology: one of false flag / false alarm / false positive; one of clash / conflict.
 - [x] 10. Hard-coded "Section~2"; add a short Method roadmap.
-- [ ] 11. Figure 1: add the "exception" verdict.
+- [x] 11. Figure 1: add the "exception" verdict.
 - [x] 12. Conclusion: "credential files" -> "a file forbidden by a rule".
 
 ## Framing
@@ -72,3 +72,19 @@ Status: [x] done, [~] planned or waiting on a decision, [ ] not started.
 
 ## Notes
 - Method section needs more attention overall (author).
+
+## Round 2 review (Codex 5, Gemini 4, Claude 4), kept for later
+Full reviews: scratchpad `review2/` (codex_review.md, gemini_review.md, claude_review.md).
+All three:
+- [ ] A. Expressible subset defined by our own translator; Conclusion reports only 0.97 (wording).
+- [ ] B. Labellers unnamed, no agreement, author breaks ties (author facts).
+- [ ] C. Design/test overlap: schema from first 100 of 200 folders; how 56 clash repos chosen (author facts).
+- [ ] D. Clash accounting: "all 28 not expressible" from 22 labelled; lenient scoring; 3 errors vs 2 false alarms (wording).
+- [ ] E. Live runs: "two live conditions" undefined; replay vs live mixed; false-alarm denominator (wording).
+- [ ] F. Determinism ignores LLM translation (wording).
+- [ ] G. 334 actions: real vs synthesized counts, class balance (author counts).
+Two of three: "never dropped" vs "omitted condition"; "finitely many situations"; shell-pattern bypass;
+"each planned before its runs".
+One, easy: contribution (ii) live LLM comparison overclaim; must_do not enforced; "real action rules";
+novelty claim vs permission settings; cost table 3 s vs 3 min.
+Skip: new baselines, three-rule clashes, intervals.

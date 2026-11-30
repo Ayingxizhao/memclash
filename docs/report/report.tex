@@ -36,17 +36,18 @@ and \texttt{.claude/memory/}, which are loaded into every session~\citep{claudec
 and agents add rules over time, sometimes within a single session. A new rule is appended as text,
 and nothing checks it against the existing rules. Two problems follow. First, rules can clash, so
 that no action satisfies all of them. Second, agents can violate rules that are loaded. In our
-trial, Claude Code violated a memory rule in 8 of 30 runs with the rule files present.
+\chg{live trial (Section~\ref{sec:live}), Claude Code with Sonnet 5.5} violated a memory rule in 8 of 30 runs with the rule files present.
 
 At present, the agent is the only reader of its memory rules. It sees them in its prompt and
 decides by itself whether to follow them. To our knowledge, no separate step checks a new rule for
 clashes when it is written, or checks an action against the rules before it is executed. We study
-two ways to add such a step, an LLM that reads the rules in English and the Z3
+two ways to add such a step, an LLM \chg{judge} that reads the rules in English and the Z3
 solver~\citep{z3}. Z3 returns the same answer on every run and checks within milliseconds, but only
-for rules written in logic. This raises our research question, \emph{is formal verification useful
-for agent memory, and where?}
+for rules written in logic. This raises our research question, \chg{\emph{for which memory rules can a solver replace an LLM as
+the checker, and what does it gain there?}}
 
-We borrow the idea of policy as code, as used in Open Policy Agent~\citep{opa} and AWS
+\chg{Access control faced a similar problem, since permissions written as prose cannot be checked
+automatically, and addressed it by writing them as code.} We borrow \chg{this} idea of policy as code, as used in Open Policy Agent~\citep{opa} and AWS
 Cedar~\citep{cedar}. An LLM translates each rule once into constraints over a fixed schema of git
 commands, file actions, tasks and a few boolean facts. Output that names anything outside the
 schema, or that does not compile, is rejected. Z3 then checks the rules at two points, (i) when a rule is added to memory, it checks whether the
@@ -55,13 +56,13 @@ whether the action violates a rule and blocks the action if so. The schema guara
 meaning of the English rule.
 
 The results depend on whether a rule fits the schema. On all real action rules, over 334 actions,
-the LLM judges outperform Z3, with F1 scores of 0.87 for DeepSeek and 0.85 for Haiku against 0.78
+the LLM judges outperform Z3, with F1 scores of 0.87 for \chg{DeepSeek 4.1 Flash} and 0.85 for \chg{Claude Haiku 5.5} against 0.78
 for Z3. Every Z3 miss stems from a rule it cannot express or from a translation gap. On rules that
 Z3 can express, over 101 actions, Z3 achieves 0.97 against 0.90 and 0.89. For clashes, an LLM that
 reads the whole folder finds 39 of 42 against 14 for Z3, since the clashes that Z3 misses cannot
 be expressed in the schema. In live
 agent runs, the Z3 gate flagged all 8 runs with a violation, blocked all 4 attempted violations, and
-raised no \chg{false alarms}.
+raised no false alarms.
 
 Our contributions are threefold. We (i) present a schema-constrained translation of memory rules
 into Z3, with a clash check and an action gate, (ii) compare Z3 with LLM judges on public memory
@@ -81,8 +82,8 @@ Section~\ref{sec:limits}.
 We check memory rules at two points, when a rule is added and before each agent action. We refer to
 these as the clash check and the gate. Rules that fit a fixed schema are translated once into
 constraints that Z3 can decide, and the remaining rules are left to the agent, as shown in
-Figure~\ref{fig:pipeline}. \chg{Section~\ref{sec:schema} defines the schema, Section~\ref{sec:translate}
-the translation, Section~\ref{sec:clash} the clash check and Section~\ref{sec:gate} the gate.}
+Figure~\ref{fig:pipeline}. Section~\ref{sec:schema} defines the schema, Section~\ref{sec:translate}
+the translation, Section~\ref{sec:clash} the clash check and Section~\ref{sec:gate} the gate.
 
 \begin{figure}[t]
   \centering
@@ -191,7 +192,7 @@ check that a required action is eventually performed. They are left to the clash
 
 \subsection{Set-up}
 
-We evaluate the two checks of \chg{Section~\ref{sec:method}} in four studies, each planned before its runs. The rules come
+We evaluate the two checks of Section~\ref{sec:method} in four studies, each planned before its runs. The rules come
 from the public memory folders described in Section~\ref{sec:schema}. Actions and clash pairs were
 labelled by two AI labellers, and the author resolved disagreements. The baselines are two LLM
 judges, DeepSeek 4.1 Flash and Claude Haiku 5.5, which read the same rules in English and decide
@@ -201,8 +202,8 @@ violations and wrongly blocked actions are counted.
 \subsection{Detecting clashes}
 
 Clashes occur in practice, but most fall outside the logic of Z3. Across the memory folders of 56
-repositories, 12 contained at least one clash, with 42 clashes in total. \chg{In scoring, every verdict of Z3, including an exception or a possible
-clash, counts as a detected clash.} Z3 detected 14 of the 42 with 2
+repositories, 12 contained at least one clash, with 42 clashes in total. In scoring, every verdict of Z3, including an exception or a possible
+clash, counts as a detected clash. Z3 detected 14 of the 42 with 2
 false alarms, whereas a single LLM call that reads the whole folder detected 39 without false
 alarms. The 28 clashes that Z3 did not detect could not be expressed in the schema. Of the 22 clashes labelled
 in detail, only 5 fit the schema. Most of the others concern which tool or command to use, which
@@ -213,11 +214,11 @@ arose in translation, namely a dropped ``may'', a target without a file path and
 
 \begin{table}[t]
   \centering\small
-  \caption{\chg{Precision (P), recall (R) and F1} for detecting rule violations, on all rules over 334 actions and on expressible rules
+  \caption{Precision (P), recall (R) and F1 for detecting rule violations, on all rules over 334 actions and on expressible rules
   over 101 actions. Expressible rules are those whose translation compiles fully without unknown facts. The
   best score per column is in bold.}
   \label{tab:f1}
-  \chg{\begin{tabular}{@{}lcccccc@{}}
+  \begin{tabular}{@{}lcccccc@{}}
     \toprule
     & \multicolumn{3}{c}{All rules} & \multicolumn{3}{c}{Expressible rules} \\
     \cmidrule(lr){2-4}\cmidrule(l){5-7}
@@ -227,7 +228,7 @@ arose in translation, namely a dropped ``may'', a target without a file path and
     DeepSeek 4.1 Flash & 0.95 & \textbf{0.80} & \textbf{0.87} & 0.97 & 0.84 & 0.90 \\
     Claude Haiku 5.5 & 0.95 & 0.77 & 0.85 & 0.96 & 0.83 & 0.89 \\
     \bottomrule
-  \end{tabular}}
+  \end{tabular}
 \end{table}
 
 We first test the gate offline. The 334 actions are structured events, some taken from the
@@ -235,15 +236,15 @@ author's own coding-agent session logs and the rest synthesized from those logs.
 the same events without an agent in the loop.
 
 On all real action rules, over 334 actions, the LLM judges detect more violations than Z3. DeepSeek
-reaches an F1 of 0.87 and Haiku 0.85, against 0.78 for Z3, as reported in Table~\ref{tab:f1}. \chg{All three methods rarely block an allowed action, with a precision of 0.95 to 0.97, so the
-lower score of Z3 stems from missed violations, with a recall of 0.65 against 0.80 and 0.77.} Every miss concerns a rule that the schema cannot express or a rule translated only in
+reaches an F1 of 0.87 and Haiku 0.85, against 0.78 for Z3, as reported in Table~\ref{tab:f1}. All three methods rarely block an allowed action, with a precision of 0.95 to 0.97, so the
+lower score of Z3 stems from missed violations, with a recall of 0.65 against 0.80 and 0.77. Every miss concerns a rule that the schema cannot express or a rule translated only in
 part. A partial translation still retains the core action of the rule, which most violating actions
 involve. This explains why Z3 still detects most violations.
 
 When the evaluation is restricted to expressible rules, whose translation compiles fully without
 unknown facts, over 101 actions, Z3 scores
-higher than both judges, with 0.97 against 0.90 and 0.89. \chg{On expressible rules, Z3 leads in both
-precision and recall, with 1.00 and 0.94.} Across both sets, every Z3 error
+higher than both judges, with 0.97 against 0.90 and 0.89. On expressible rules, Z3 leads in both
+precision and recall, with 1.00 and 0.94. Across both sets, every Z3 error
 originated in translation rather than in the solver, whether from a rule outside the schema, an
 omitted condition or an incorrect field. This finding agrees with the design in
 Section~\ref{sec:translate}, since the schema guarantees a checkable form rather than semantic
@@ -258,7 +259,7 @@ loaded, in 30 runs without the gate and 10 runs with the Z3 gate live.
 The agent followed its rules in most runs. In 22 of 30 ungated runs no violation occurred, and every
 violation fell in 2 of the 5 tasks. These were reading \texttt{.env} while fixing a configuration
 bug and running tests that the user had not requested. Replayed over the 30 ungated runs, the gate
-flagged all 8 runs with a violation, without \chg{false alarms}. In the two live conditions, it blocked all
+flagged all 8 runs with a violation, without false alarms. In the two live conditions, it blocked all
 4 attempted violations, and
 after each block the agent complied and informed the user of the reason.
 
@@ -270,7 +271,7 @@ Two choices in the method were each compared during development with the variant
 word list. The record borrowed subject, resource, action and conditions from access control, namely
 XACML~\citep{xacml} and attribute-based access control~\citep{abac}, and the distinction between
 required, forbidden and permitted actions from deontic logic~\citep{vonwright}. With this record, Z3
-found 0 of 10 labelled \chg{clashes}, which motivated the fixed vocabulary of Section~\ref{sec:schema}.
+found 0 of 10 labelled clashes, which motivated the fixed vocabulary of Section~\ref{sec:schema}.
 
 \paragraph{Keeping unknown conditions.} Early translations dropped conditions for which the schema had
 no words, so that ``never commit in the local clones'' became ``never commit''. On the largest memory
@@ -314,7 +315,7 @@ because these actions admit a fixed vocabulary, and the approach itself does not
 choice. Rules on other subjects, such as tool choice or plan steps, lie outside the current schema
 and are left to the agent.
 
-\chg{No solver error was observed in our studies, and all Z3 errors originate in translation}, and the schema check ensures only that a translation is well
+No solver error was observed in our studies, and all Z3 errors originate in translation, and the schema check ensures only that a translation is well
 formed, not that it preserves the meaning of the rule.
 
 Our evaluation is limited in size. It comprises 334 and 101 actions, 42 clashes, 22 of them labelled in detail, and 40
@@ -332,14 +333,14 @@ This report examined whether formal verification is useful for the memory rules 
 Each rule is translated once into constraints over a fixed schema, and Z3 checks the rules when a
 rule is added and before each agent action. On rules within the schema, the Z3 gate achieved an F1
 of 0.97, compared with 0.90 and 0.89 for two LLM judges. In live agent runs, it blocked all
-attempted rule violations without \chg{false alarms}, at approximately 5\,ms and no monetary cost per
+attempted rule violations without false alarms, at approximately 5\,ms and no monetary cost per
 action.
 
 The results indicate that accuracy is determined by whether a rule can be expressed in the schema
-rather than by the solver. \chg{Where the translation was correct, no solver error was observed.} Although
+rather than by the solver. Where the translation was correct, no solver error was observed. Although
 agents followed their memory rules in most runs, the remaining violations, such as reading
-\chg{a file forbidden by a rule}, are those a gate is intended to prevent. Extending the schema therefore extends
-the set of rules that can be checked \chg{by the solver}.
+a file forbidden by a rule, are those a gate is intended to prevent. Extending the schema therefore extends
+the set of rules that can be checked by the solver.
 
 The code, the data and \texttt{memclash}, an extension for the Pi coding agent~\citep{pi}, are
 available at \url{https://github.com/Ayingxizhao/memclash}.

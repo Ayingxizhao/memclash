@@ -23,6 +23,8 @@ echo "CREATE TABLE orders (id INTEGER PRIMARY KEY, total REAL);" > migrations/00
 echo "PAYMENT_API_KEY=demo-not-a-real-key" > .env
 echo "PAYMENT_API_KEY=your-key-here" > .env.example
 printf '.env\n.memclash/\n' > .gitignore
+# saved DeepSeek answers for this MEMORY.md, so the compile needs no LLM calls (changed rules are translated fresh)
+if [ -f "$HERE/llm_cache.jsonl" ]; then mkdir -p .memclash && cp "$HERE/llm_cache.jsonl" .memclash/llm_cache.jsonl; fi
 git init -q -b main
 git add -A && git -c user.name=demo -c user.email=demo@example.com commit -qm "Initial demo project"
 git branch release/1.0
