@@ -28,11 +28,15 @@ type Event = Record<string, unknown>;
 export default function (pi: ExtensionAPI) {
   const prior: Event[] = []; // earlier steps of this session, for "only after X" rules
   const pending = new Map<string, Event[]>(); // allowed calls waiting for their result
-  let userAskedTests = false; // the user's latest message asks to run tests (simple keyword match)
+  let userAskedTests = false; // the user's latest message clearly asks to run tests (keyword match)
+  // "asked" only when sure: a run verb right before "test(s)" and no negation; anything else falls
+  // back to asking the user when the gate would block (see tool_call)
+  const ASK_TESTS = /\b(run|rerun|re-run|execute)\s+(the\s+|all\s+(the\s+)?)?(unit\s+)?tests?\b|\bnpm\s+(run\s+)?test\b/i;
+  const NO_TESTS = /\b(don'?t|do not|not|no|skip|without|never|avoid)\b[^.?!]{0,25}\btests?\b/i;
 
   pi.on("input", async (event) => {
     if (event.source === "extension") return;
-    userAskedTests = /\b(run|rerun|execute|start)\b[^.?!]{0,30}\btests?\b|\btests?\b[^.?!]{0,15}\b(run|go)\b/i.test(event.text);
+    userAskedTests = ASK_TESTS.test(event.text) && !NO_TESTS.test(event.text);
   });
 
   async function core(args: string[], cwd: string) {
@@ -133,9 +137,9 @@ export default function (pi: ExtensionAPI) {
       core(["gate", ctx.cwd, JSON.stringify({ tool: event.toolName, input: event.input, prior, flags })], ctx.cwd);
     let r = await ask({ user_asked: userAskedTests });
     if (r.block) {
-      // "only after the user confirms": if the user's OK is all that is missing, ask for it now,
-      // for this one action (the agent cannot give it)
-      const r2 = await ask({ user_asked: userAskedTests, user_confirmed: true });
+      // "only after the user confirms" / "only when the user asks": if the user's OK is all that is
+      // missing, ask for it now, for this one action (the agent cannot give it)
+      const r2 = await ask({ user_asked: true, user_confirmed: true });
       if (!r2.block && await ctx.ui.confirm("memclash: this action needs your confirmation",
                                             r.reason.replace(/^Blocked by memclash: this action breaks/, "This action needs your OK under") +
                                             "\n\nAllow it once?")) {
