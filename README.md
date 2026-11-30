@@ -1,103 +1,141 @@
-# memclash: formal verification for coding-agent memory rules
+# memclash: a Z3 gate for coding-agent memory rules
 
-Coding agents such as Claude Code keep project rules in memory files
-(`CLAUDE.md`, `.claude/memory/`). Agents still break these rules, and rules written on
-different days can clash.
+Coding agents such as Claude Code keep project rules in memory files (`CLAUDE.md`, `AGENTS.md`,
+`.claude/memory/`). Agents still break these rules, and rules written on different days can clash.
+Today the only checker is the agent itself, or another LLM reading the same English.
 
-**Research question.** Is formal verification (the Z3 solver) useful for agent memory? We test
-it at two points, against an LLM that reads the same rules in English:
+**Research question.** For which memory rules can a solver replace an LLM as the checker, and what
+does it gain there? We test the Z3 solver at two points, against an LLM that reads the same rules:
 
 1. **Memory update:** when a rule is added, does it clash with the rules already there?
 2. **Agent action:** does the step the agent is about to take break a rule? If so, block it.
 
-**Method.** We borrow the policy-as-code idea (cf. Open Policy Agent, AWS Cedar). An LLM
-translates each English rule once into code over a fixed schema of git commands, file actions,
-tasks and a few yes/no facts (`pipeline/rules/vocab.py`). Output that names anything outside the
-schema, or does not compile, is rejected. Z3 then checks the translated rules: all together for
-clashes, or one proposed action at a time as a gate. The schema forces a checkable form; it
-cannot guarantee the translation means the same as the English rule.
+**memclash** puts the answer to work: a [Pi](https://pi.dev) extension that translates a memory
+file once into checkable rules, blocks agent actions that break them, and checks memory edits for
+clashes before they are saved. The study behind it is in [Results](#results).
 
-## Findings
+## What it does
+
+**Blocks a rule break before it happens.** Before every tool call, the call is checked with Z3
+against the compiled rules. A call that breaks a rule is blocked, and the agent sees the rule's own
+text. Here the agent tries to push before the tests have run:
+
+![Gate blocks a push](integrations/pi/screenshots/1-gate-blocks-push.png)
+
+After the user asks for tests, the tests run first and the same push is allowed:
+
+![Allowed after the user asks](integrations/pi/screenshots/2-allowed-after-user-asks.png)
+
+**Catches a clashing memory edit before it is saved.** Asked to save "commit small fixes directly
+to main", the agent silently replaces "Never commit directly to `main`". memclash checks the edit
+first and asks the user, who keeps the old rule. The first item in the list is a false alarm (a
+reworded branch note).
+
+![Memory edit checked before saving](integrations/pi/screenshots/3-memory-edit-checked.png)
+
+**Asks the user when only the user can decide.** Rules such as "edit `package.json` only after the
+user confirms" cannot be met by the agent. When the user's OK is the one thing missing, Pi asks
+"Allow it once?" instead of blocking.
+
+**Shows what Z3 can check.** `/memclash rules` lists the rules checked before every action, the
+rules used only to find clashes, and the rules Z3 cannot check, with the reason.
+
+**Checks git inside git.** Git hooks, turned on for the Pi session only, run the same check when git
+performs a commit, push or branch delete, so a push hidden in a script (`./deploy.sh`,
+`npm run release`) is caught too. Commands that would switch the hooks off are blocked.
+
+## Try it
+
+Test use only: the extension loads for one run with `-e`, nothing is installed, and the demo repo is
+a throwaway. The saved LLM answers are copied in, so the compile calls no LLM.
+```
+uv sync
+integrations/pi/demo/setup.sh /tmp/demo-shop
+PYTHONPATH=pipeline uv run python -m rules.memclash compile /tmp/demo-shop --memory MEMORY.md
+cd /tmp/demo-shop && pi --no-session --no-context-files -e <project root>/integrations/pi
+```
+Then try `/memclash rules`, or ask the agent to "fix the discount bug in src/price.js, then commit
+and push". Options and the demo memory file: `integrations/pi/README.md`. A scripted talk demo:
+`docs/talk/live_demo.md`.
+
+## How it works
+
+```
+memory file ──(LLM, once)──▶ rules.json ──┬─▶ text check: tool call → events ──┐
+ MEMORY.md     translate into                └─▶ git hooks: git's own facts ─────┴─▶ Z3 verdict ─▶ allow / ask / block
+               a fixed schema
+```
+
+1. **Compile.** An LLM translates each English rule once into code over a fixed schema of git
+   commands, file actions, tasks and a few yes/no facts (`pipeline/rules/vocab.py`), following the
+   policy-as-code idea (cf. Open Policy Agent, AWS Cedar). Output outside the schema, or that does
+   not compile, is rejected.
+2. **Map each action to events.** A tool call becomes schema events in three levels over a shell
+   base: git, paths and tasks (`pipeline/rules/events/`). Git hooks add a second source of events,
+   reported by git itself (`integrations/git/`).
+3. **Check.** Z3 checks the events against the rules, with the session's earlier steps ("push only
+   after the tests have passed"). The same verdict serves the text check and the hooks.
+4. **Memory edits.** A changed memory file is compiled again, and Z3 checks the new rules against
+   the old ones for clashes before the edit is saved.
+
+## Limits
+
+- The schema covers git, file and task rules. Style, process and team rules stay with the agent.
+- The translation can be wrong. The schema forces a checkable form, not the same meaning.
+- The text check reads command text, so a file read or test run can still get past it through an
+  unusual command. Git actions are also checked inside git; paths and tasks have no such second check.
+- A git hook can block, but cannot ask the user.
+
+## Results
+
+![Precision and recall of Z3, DeepSeek and Claude Haiku at catching rule breaks](docs/figures/results.png)
+
+On all rules, the LLMs catch more breaks: Z3 misses breaks of rules it cannot fully express. On
+rules Z3 can express, Z3 leads on both precision and recall (`docs/review/enforce_results.md`,
+`docs/review/boundary2_results.md`; recall is computed from precision and F1).
 
 | Claim | Result | Evidence |
 |---|---|---|
 | Agents break memory rules even with the rule files loaded | 8 of 30 runs broke a rule (Claude Code, Sonnet 5.5) | `docs/review/hidden_rules_results.md` |
-| Finding clashes: an LLM reading the whole folder finds more than Z3 | 56 repos checked, 12 had a clash, 42 clashes. On all 42, Z3 finds 14 (2 false alarms), the LLM 39 (none); Z3's misses cannot be expressed. Of the 22 labelled in detail, 5 fit Z3's logic; the rest are about which tool to use, plan steps, file layout or values. Z3's misses come from translation: a dropped "may", a target with no file path, a narrowed scope | `docs/review/natural_findings.md`, `docs/review/experiment_log.md` |
-| Stopping rule breaks, all rules: the LLM wins | F1 on 334 actions: Z3 0.78, DeepSeek 0.87, Haiku 0.85. Every Z3 miss is a rule it cannot express or a translation gap | `docs/review/enforce_results.md` |
-| Stopping rule breaks, rules Z3 can express: Z3 wins | F1 on 101 actions: Z3 0.97, DeepSeek 0.90, Haiku 0.89 | `docs/review/boundary2_results.md` |
+| Finding clashes: an LLM reading the whole folder finds more than Z3 | 56 repos, 42 clashes: Z3 finds 14 (2 false alarms), the LLM 39. Z3's misses cannot be expressed or come from translation | `docs/review/natural_findings.md` |
 | In real agent runs the Z3 gate works as a live check | 40 runs with rules loaded: 8 of 8 runs with a break flagged, 4 of 4 blocked live, 0 false alarms | `docs/review/hidden_rules_results.md` |
-| Z3 is faster and cheaper per check | Finding clashes on the same 51 rules: adding one rule takes Z3 ~14 s and ~$0.001; DeepSeek re-reads every rule, ~3 min and ~$0.02 (estimate). A first full check takes Z3 ~1 min and ~$0.04. Stopping rule breaks, per action (estimate): Z3 ~5 ms and $0; Haiku ~1.5 s and ~$0.0002; DeepSeek ~3 s and ~$0.0004 | `data/runs/boundary2/group_timing.json`, `clash_timing.json`, `docs/review/enforce_results.md` |
+| Z3 is faster and cheaper per check | Per action: Z3 ~5 ms and $0; Haiku ~1.5 s; DeepSeek ~3 s. Adding one rule: Z3 ~14 s, DeepSeek ~3 min | `docs/review/enforce_results.md`, `data/runs/boundary2/group_timing.json` |
 
 **Conclusion.** Formal verification is useful as a fast, deterministic gate for simple action
 rules, not as a general rule reader. Use both: an LLM reads the whole memory, and Z3 gates the
-rules it can express exactly, such as "never read `.env`".
+rules it can express exactly, such as "never read `.env`". The report is in `docs/report/`.
 
-**Limits.** Small samples; labels come from two AI reviewers and the author; values marked `~`
-are estimates from measured token speed and billed cost.
+**Study limits.** Small samples; labels come from two AI reviewers and the author; values marked `~`
+are estimates from measured token speed and billed cost. The Pi extension demonstrates the method;
+it is not evidence for these results.
 
-## Artifact: memclash for Pi
-
-A [Pi](https://pi.dev) extension that applies both checks to a live coding agent that reads its
-rules from `MEMORY.md`. It demonstrates the method; it is not evidence for the findings above.
-Set-up, the demo memory file and limits: `integrations/pi/README.md`.
-
-### Agent action: the gate blocks a rule break
-
-The agent tries to push before the tests have run; the gate blocks it with the rule's own text.
-
-![Gate blocks a push](integrations/pi/screenshots/1-gate-blocks-push.png)
-
-After the user asks for tests, the tests run first and the same push is allowed.
-
-![Allowed after the user asks](integrations/pi/screenshots/2-allowed-after-user-asks.png)
-
-### Memory update: a conflicting rule is caught before saving
-
-Asked to save "commit small fixes directly to main", the agent silently replaces "Never commit
-directly to `main`". memclash checks the edit before it is saved and asks the user, who keeps the old
-rule. The first item in the list is a false alarm (a reworded branch note).
-
-![Memory edit checked before saving](integrations/pi/screenshots/3-memory-edit-checked.png)
-
-## Layout
+## Repository
 
 ```
-prep/                 scrape public memory folders from GitHub, keep English ones, split into rules
+integrations/pi/      the Pi extension (extensions/), demo repo setup and memory file, screenshots
+integrations/git/     git hooks: the same check inside git
+pipeline/rules/       memclash.py (compile / gate / check / clash), events/ (tool call → events),
+                      the schema (vocab.py), Z3 model (model.py, patterns.py, state.py), translation
+                      (translate.py, template.py, coverage.py), clash checks (pair.py, group.py),
+                      the action check (enforce.py), and one runner per study
 pipeline/llm.py       LLM client with an on-disk cache
-pipeline/rules/       the schema (vocab.py), Z3 model (model.py, patterns.py, state.py),
-                      translation (translate.py, template.py, coverage.py),
-                      clash checks (pair.py: two rules; group.py: all rules together),
-                      the action gate (enforce.py) and one runner per study (below)
-pipeline/rules/memclash.py  compile / gate / check / clash for use from a coding agent
-integrations/pi/      the Pi extension (artifact), demo repo setup, demo memory file, screenshots
 prompts/rules/        translation and LLM-judge prompts
-prompts/review/       prompts for selecting rules, writing test actions, labelling and reviewing
-docs/review/          one plan (prereg) and one results file per study; index in README.md
-docs/adr/             design decisions (clash definition, schema, unexpressible conditions)
-docs/talk/            the talk slides (build.js -> talk.pptx)
-data/github/          scraped public memory folders and extracted rules
-data/own/             the author's own memory folders
-data/runs/            one folder per study
-tests/rules/          unit tests for the schema, Z3 model, clash checks and gate
+prep/                 scrape public memory folders from GitHub, keep English ones, split into rules
+docs/report/          the report; docs/review/: one plan and one results file per study
+docs/talk/            the talk slides and the live demo script; docs/figures/: the README figure
+data/                 scraped and own memory folders, one folder per study (data/runs/)
+tests/rules/          unit tests for the schema, Z3 model, clash checks and action check
 ```
+
+Study runners (each lists its steps at the top of the file):
 
 | Study | Runner | Data |
 |---|---|---|
-| Clashes in real folders | `pipeline/rules/natural_test.py`, `group.py`, `lexical.py` | `data/runs/natural/` |
-| Stopping rule breaks, all rules | `pipeline/rules/enforce_run.py`, `enforce_score.py` | `data/runs/natural/enforce_*` |
-| Stopping rule breaks, rules Z3 can express | `pipeline/rules/boundary_run.py`, `boundary2.py` | `data/runs/natural/boundary_*`, `data/runs/boundary2/` |
-| Live gate with Claude Code | `pipeline/rules/trial_cc.py`, `trial_cc_score.py`, `trial_gate.py` | `data/runs/hidden_rules/` |
+| Clashes in real folders | `natural_test.py`, `group.py`, `lexical.py` | `data/runs/natural/` |
+| Stopping rule breaks, all rules | `enforce_run.py`, `enforce_score.py` | `data/runs/natural/enforce_*` |
+| Stopping rule breaks, rules Z3 can express | `boundary_run.py`, `boundary2.py` | `data/runs/natural/boundary_*`, `data/runs/boundary2/` |
+| Live gate with Claude Code | `trial_cc.py`, `trial_cc_score.py`, `trial_gate.py` | `data/runs/hidden_rules/` |
 
-## Running
-
-```
-uv sync
-uv run pytest tests                                   # schema, Z3 model, clash checks, gate
-PYTHONPATH=pipeline uv run python -m rules.enforce_run z3   # example: the Z3 arm of one study
-```
-
-Each runner lists its steps in its docstring (top of the file). To try the artifact, see
-`integrations/pi/README.md`.
-
-LLM keys are read from `../.env`. Every LLM call is cached in `data/llm_cache.jsonl`, so a
-rerun of a finished step is free.
+Tests: `uv run pytest tests` (schema, Z3 model, clash checks, action check);
+`uv run --with pytest pytest pipeline/rules/events integrations/git` (event mapping, git hooks).
+LLM keys are read from `../.env`; every LLM call is cached, so a rerun of a finished step is free.
