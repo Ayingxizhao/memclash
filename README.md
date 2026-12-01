@@ -134,7 +134,11 @@ data/                 scraped and own memory folders, one folder per study (data
 tests/rules/          unit tests for the schema, Z3 model, clash checks and action check
 ```
 
+**Data note.** Much of `data/` and `docs/review/` is outdated: it comes from earlier versions of the
+schema, prompts and studies. Some files may be missing, and the folders have not been cleaned up
+thoroughly.
+
 Tests: `uv run pytest tests` (schema, Z3 model, clash checks, action check);
 `uv run --with pytest pytest pipeline/rules/events integrations/git integrations/sandbox` (event mapping,
 git hooks, sandbox).
-LLM keys are read from `../.env`; every LLM call is cached, so a rerun of a finished step is free.
+LLM keys: copy `.env.example` to `.env` and add a key and model name; every LLM call is cached, so a rerun of a finished step is free.
