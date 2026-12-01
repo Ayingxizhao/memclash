@@ -64,7 +64,7 @@ cd /tmp/demo-shop
 pi --no-session --no-context-files -e <this repo>/integrations/pi
 ```
 
-`compile` uses the project's LLM client (`../.env`) to split the memory file into rules and translate
+`compile` uses the project's LLM client (`.env`, see `.env.example`) to split the memory file into rules and translate
 each into the fixed schema; it keeps its cache in `<demo repo>/.memclash/`. A memory-edit check
 takes about 20 s (the changed file is re-read; unchanged rules come from the cache). Options:
 `MEMCLASH_MEMORY` (memory file, default `AGENTS.md`), `MEMCLASH_SHOW_MEMORY=0` (hide it from the

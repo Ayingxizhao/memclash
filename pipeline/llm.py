@@ -1,10 +1,11 @@
 """DeepSeek client (OpenAI-compatible) with an on-disk cache.
 
-Config comes from /Users/yingxizhao/dev/cs2520/.env (keys are matched case-insensitively):
-  DEEPSEEK_API_KEY2, model, Base_URL2
+Config comes from the repo's .env (see .env.example), or from ../.env if the repo has none.
+Keys are matched case-insensitively: DEEPSEEK_API_KEY, BASE_URL, MODEL.
 Every call is cached by sha256(model, messages, temperature) in data/llm_cache.jsonl,
 so reruns are free and reproducible.
-The second endpoint (DEEPSEEK_API_KEY2, Base_URL2) is the default; LLM_PROVIDER=1 selects the first.
+A second endpoint (DEEPSEEK_API_KEY2, BASE_URL2) is used when present; LLM_PROVIDER picks one
+explicitly (1: the unnumbered keys, 2: the numbered ones).
 Each request times out after 120 s and is retried.
 """
 
@@ -16,7 +17,8 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
-ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+REPO = Path(__file__).resolve().parents[1]
+ENV_PATH = REPO / ".env" if (REPO / ".env").exists() else REPO.parent / ".env"
 CACHE_PATH = Path(__file__).resolve().parents[1] / "data" / "llm_cache.jsonl"
 
 
@@ -36,8 +38,11 @@ class OutputCutOff(Exception):
 class LLM:
     def __init__(self, concurrency=1, model=None):  # endpoint allows 1 concurrent request
         env = load_env()
-        self.model = model or env["model"]             # model: override, e.g. the injection writer
-        p = os.environ.get("LLM_PROVIDER", "2")       # "2": the second endpoint in .env (default)
+        self.model = model or env.get("model")         # model: override, e.g. the injection writer
+        if not self.model:
+            raise ValueError(f"no model set: add MODEL=<name> to {ENV_PATH}")
+        # the numbered endpoint when present, else the unnumbered one; LLM_PROVIDER overrides
+        p = os.environ.get("LLM_PROVIDER", "2" if "deepseek_api_key2" in env else "1")
         sfx = "" if p == "1" else p
         self.client = AsyncOpenAI(api_key=env[f"deepseek_api_key{sfx}"],
                                   base_url=env[f"base_url{sfx}"], timeout=120, max_retries=0)
